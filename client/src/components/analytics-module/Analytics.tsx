@@ -1117,6 +1117,7 @@ export function Analytics({
           transactions={allTransactions}
           accounts={allAccounts}
           convertToHuf={convertToHuf}
+          actualDataReady={comparisonReady}
         />
         </FinanceDataBoundary>
       )}

@@ -16,6 +16,7 @@ type FinancialOutlookProps = {
   transactions: Transaction[]
   accounts: Account[]
   convertToHuf: (amount: number, accountId: string) => number | null
+  actualDataReady: boolean
 }
 
 const STATUS_COPY = {
@@ -57,7 +58,7 @@ function CashProjection({ days, range, baseline, hidden, expired, generationDay,
   )
 }
 
-export function FinancialOutlook({ snapshot, history, selectedId, loading = false, onSelect, onLoadMore, hasMore, transactions, accounts, convertToHuf }: FinancialOutlookProps) {
+export function FinancialOutlook({ snapshot, history, selectedId, loading = false, onSelect, onLoadMore, hasMore, transactions, accounts, convertToHuf, actualDataReady }: FinancialOutlookProps) {
   const { privacyMode } = usePrivacy()
   const hidden = privacyMode === 'hidden'
 
@@ -121,7 +122,7 @@ export function FinancialOutlook({ snapshot, history, selectedId, loading = fals
         {snapshot.horizons.map(horizon => <CashProjection key={horizon.days} days={horizon.days} range={horizon.cash_balance} baseline={baseline} hidden={hidden} expired={snapshot.freshness.expired_horizons.includes(horizon.days)} generationDay={generationDay} domain={domain} />)}
       </section>
 
-      <AICashOutlookChart snapshot={snapshot} transactions={transactions} accounts={accounts} convertToHuf={convertToHuf} />
+      <AICashOutlookChart snapshot={snapshot} transactions={transactions} accounts={accounts} convertToHuf={convertToHuf} actualDataReady={actualDataReady} />
 
       {(snapshot.risks.length > 0 || snapshot.suggestions.length > 0) && <section className={`grid border-t border-border ${snapshot.risks.length > 0 && snapshot.suggestions.length > 0 ? 'md:grid-cols-2' : ''}`}>
         {snapshot.risks.length > 0 && <div className={`p-5 sm:px-7 sm:py-6 ${snapshot.suggestions.length > 0 ? 'md:border-r md:border-border' : ''}`}>

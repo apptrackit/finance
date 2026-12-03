@@ -10,17 +10,18 @@ type AICashOutlookChartProps = {
   transactions: Transaction[]
   accounts: Account[]
   convertToHuf: (amount: number, accountId: string) => number | null
+  actualDataReady: boolean
 }
 
 type ChartPoint = {
   timestamp: number
   label: string
   actual?: number
+  actualSinceGeneration?: number
   low?: number
   expected?: number
   high?: number
   range?: [number, number]
-  isForecast: boolean
 }
 
 type CashPathPoint = { day: number; low: number; expected: number; high: number }
@@ -59,6 +60,37 @@ function amount(value: number, hidden: boolean) {
 function dateFromHistory(date: string) {
   // Ledger dates are local calendar days, not midnight UTC instants.
   return startOfDay(new Date(`${date}T12:00:00`))
+}
+
+function reconstructForecastActuals(accounts: Account[], transactions: Transaction[], convertToHuf: AICashOutlookChartProps['convertToHuf'], generationDate: string, lastDate: string, today: string) {
+  const cashAccounts = accounts.filter(account => account.type !== 'investment' && !account.exclude_from_cash_balance)
+  const cashAccountIds = new Set(cashAccounts.map(account => account.id))
+  let balance = 0
+  for (const account of cashAccounts) {
+    const converted = convertToHuf(account.balance, account.id)
+    if (converted === null || !Number.isFinite(converted)) return null
+    balance += converted
+  }
+
+  const movements = new Map<string, number>()
+  for (const transaction of transactions) {
+    if (!cashAccountIds.has(transaction.account_id) || transaction.date <= generationDate || transaction.date > today
+      || (transaction.status !== undefined && transaction.status !== 'posted')) continue
+    const converted = convertToHuf(transaction.amount, transaction.account_id)
+    if (converted === null || !Number.isFinite(converted)) return null
+    // Older reports can end before today. Undo later cash movements without
+    // adding any of those dates to the chart.
+    if (transaction.date > lastDate) balance -= converted
+    else movements.set(transaction.date, (movements.get(transaction.date) ?? 0) + converted)
+  }
+
+  const balances = new Map<number, number>()
+  const firstDay = dateFromHistory(generationDate)
+  for (let date = dateFromHistory(lastDate); date >= firstDay; date = addDays(date, -1)) {
+    balances.set(date.getTime(), balance)
+    balance -= movements.get(format(date, 'yyyy-MM-dd')) ?? 0
+  }
+  return balances
 }
 
 /**
@@ -102,7 +134,7 @@ function reconstructHistory(snapshot: FinancialOutlookSnapshot, transactions: Tr
   return [...older.reverse(), ...(stored.length ? stored : [anchor]).filter(point => point.date >= start)]
 }
 
-export function AICashOutlookChart({ snapshot, transactions, accounts, convertToHuf }: AICashOutlookChartProps) {
+export function AICashOutlookChart({ snapshot, transactions, accounts, convertToHuf, actualDataReady }: AICashOutlookChartProps) {
   const { privacyMode } = usePrivacy()
   const hidden = privacyMode === 'hidden'
   const gradientId = useId()
@@ -112,13 +144,16 @@ export function AICashOutlookChart({ snapshot, transactions, accounts, convertTo
   const hasMissingFx = usesReconstruction && accounts.some(account => account.type !== 'investment' && !account.exclude_from_cash_balance && convertToHuf(1, account.id) === null)
   const dailyHistoryStart = snapshot?.cash_balance_history_year?.[0]?.date
   const hasMonthlyHistory = historyRange === 'all' && hasExtendedHistory && Boolean(dailyHistoryStart && snapshot?.cash_balance_history_alltime.some(point => point.date < dailyHistoryStart))
+  const today = format(new Date(), 'yyyy-MM-dd')
+  const todayTimestamp = dateFromHistory(today).getTime()
 
-  const { chartData, generationTimestamp } = useMemo(() => {
+  const { chartData, generationTimestamp, forecastActuals } = useMemo(() => {
     if (!snapshot?.cash_balance_path?.length) return { chartData: [] as ChartPoint[], generationTimestamp: null }
     // Forecast day 0 uses the server's UTC calendar date, matching the
     // persisted historical series even when the viewer is in another zone.
     const forecastStart = dateFromHistory(snapshot.source_queried_at.slice(0, 10))
     if (Number.isNaN(forecastStart.getTime())) return { chartData: [] as ChartPoint[], generationTimestamp: null }
+    const generationDate = format(forecastStart, 'yyyy-MM-dd')
 
     const points = new Map<number, ChartPoint>()
     // All-time snapshots contain month-end samples, but also save daily year
@@ -140,18 +175,23 @@ export function AICashOutlookChart({ snapshot, transactions, accounts, convertTo
         : reconstructHistory(snapshot, transactions, accounts, convertToHuf, forecastStart, historyRange)
     for (const historical of storedHistory) {
       if (historyRange === '30d' && historical.date < format(addDays(forecastStart, -29), 'yyyy-MM-dd')) continue
-      if (!Number.isFinite(historical.balance) || historical.date > format(forecastStart, 'yyyy-MM-dd')) continue
+      if (!Number.isFinite(historical.balance) || historical.date > generationDate) continue
       const date = dateFromHistory(historical.date)
       if (Number.isNaN(date.getTime())) continue
       points.set(date.getTime(), {
         timestamp: date.getTime(),
         label: format(date, 'MMM d, yyyy'),
         actual: historical.balance,
-        isForecast: false,
       })
     }
 
-    for (const projection of dailyPath(snapshot.cash_balance_path)) {
+    const projections = dailyPath(snapshot.cash_balance_path)
+    const lastProjection = projections.at(-1)
+    const forecastEnd = lastProjection && format(addDays(forecastStart, lastProjection.day), 'yyyy-MM-dd')
+    const forecastActuals = actualDataReady && forecastEnd && today > generationDate
+      ? reconstructForecastActuals(accounts, transactions, convertToHuf, generationDate, today < forecastEnd ? today : forecastEnd, today)
+      : undefined
+    for (const projection of projections) {
       const date = addDays(forecastStart, projection.day)
       const timestamp = date.getTime()
       const existing = points.get(timestamp)
@@ -159,22 +199,19 @@ export function AICashOutlookChart({ snapshot, transactions, accounts, convertTo
         timestamp,
         label: format(date, 'MMM d, yyyy'),
         actual: existing?.actual,
+        actualSinceGeneration: forecastActuals?.get(timestamp),
         low: projection.low,
         expected: projection.expected,
         high: projection.high,
         range: [projection.low, projection.high],
-        // Older immutable snapshots did not persist history, so retain a
-        // usable forecast-only view for them instead of showing an empty
-        // "actual" tooltip at day zero.
-        isForecast: projection.day > 0 || existing?.actual === undefined,
       })
     }
 
-    return { chartData: [...points.values()].sort((a, b) => a.timestamp - b.timestamp), generationTimestamp: forecastStart.getTime() }
-  }, [snapshot, transactions, accounts, convertToHuf, hasExtendedHistory, historyRange])
+    return { chartData: [...points.values()].sort((a, b) => a.timestamp - b.timestamp), generationTimestamp: forecastStart.getTime(), forecastActuals }
+  }, [snapshot, transactions, accounts, convertToHuf, hasExtendedHistory, historyRange, actualDataReady, today])
 
   const yDomain = useMemo(() => {
-    const values = chartData.flatMap(point => [point.actual, point.low, point.high]).filter((value): value is number => Number.isFinite(value))
+    const values = chartData.flatMap(point => [point.actual, point.actualSinceGeneration, point.low, point.high]).filter((value): value is number => Number.isFinite(value))
     if (!values.length) return [0, 100]
     const min = Math.min(...values)
     const max = Math.max(...values)
@@ -186,6 +223,16 @@ export function AICashOutlookChart({ snapshot, transactions, accounts, convertTo
   const { ref: axisRef, axisProps } = useCalendarAxis(chartData[0]?.timestamp, chartData.at(-1)?.timestamp, { plotInset: 50, local: true })
 
   if (!snapshot || chartData.length < 8) return null
+  const chartStart = chartData[0].timestamp
+  const chartEnd = chartData[chartData.length - 1].timestamp
+  const todayInRange = todayTimestamp >= chartStart && todayTimestamp <= chartEnd
+  const showGenerated = generationTimestamp !== null && generationTimestamp !== todayTimestamp
+  // Point labels into the plot near its edges. Stack them when they extend to
+  // the same side of their markers, since all-time can put those markers very close.
+  const labelClearance = (chartEnd - chartStart) / 4
+  const generatedLabelPosition = showGenerated && generationTimestamp - chartStart < labelClearance ? 'insideTopLeft' : 'insideTopRight'
+  const todayLabelPosition = chartEnd - todayTimestamp < labelClearance ? 'insideTopRight' : 'insideTopLeft'
+  const markerLabel = { fill: 'hsl(var(--foreground))', fontSize: 11 }
 
   return (
     <section className="px-5 pb-5 pt-6 sm:px-7">
@@ -193,6 +240,7 @@ export function AICashOutlookChart({ snapshot, transactions, accounts, convertTo
         <h3 className="w-full text-sm font-semibold sm:w-auto">Cash history &amp; forecast</h3>
         <div className="flex flex-1 flex-wrap items-center gap-3 text-xs text-muted-foreground sm:ml-2">
           <span className="flex items-center gap-1.5"><span aria-hidden="true" className="h-0.5 w-3.5 bg-primary" />Actual</span>
+          {forecastActuals && <span className="flex items-center gap-1.5"><span aria-hidden="true" className="h-0.5 w-3.5 bg-success" />Actual since generation</span>}
           <span className="flex items-center gap-1.5"><span aria-hidden="true" className="w-3.5 border-t-2 border-dashed border-forecast" />AI forecast</span>
           <span className="flex items-center gap-1.5"><span aria-hidden="true" className="h-2.5 w-3.5 rounded-sm bg-forecast/20" />Possible range</span>
         </div>
@@ -208,6 +256,7 @@ export function AICashOutlookChart({ snapshot, transactions, accounts, convertTo
       </div>
       {usesReconstruction && <p className="mt-1 text-xs text-muted-foreground">Earlier history is reconstructed using current transactions, account settings, and exchange rates, so it may change.</p>}
       {hasMissingFx && <p className="mt-1 text-xs text-muted-foreground">Some account currencies have no exchange rate; their earlier movements are excluded.</p>}
+      {forecastActuals === null && <p className="mt-1 text-xs text-muted-foreground">Actual balances since generation are unavailable until exchange rates are available.</p>}
       {hasMonthlyHistory && <p className="mt-1 text-xs text-muted-foreground">History before {format(dateFromHistory(dailyHistoryStart!), 'MMM d, yyyy')} uses saved monthly balances; the past year uses daily balances.</p>}
       <div ref={axisRef} className="mt-5 h-64 sm:h-80">
         <ResponsiveContainer width="100%" height="100%">
@@ -224,24 +273,36 @@ export function AICashOutlookChart({ snapshot, transactions, accounts, convertTo
             <Tooltip content={({ active, payload }) => {
               const point = payload?.[0]?.payload as ChartPoint | undefined
               if (!active || !point) return null
+              const { actual, actualSinceGeneration, expected, range } = point
+              const actualValue = actualSinceGeneration ?? actual
+              const amountClass = `text-sm font-bold ${hidden ? 'select-none' : ''}`
               return (
                 <div className="rounded-xl border border-border bg-popover px-3 py-2.5 shadow-xl">
-                  <p className="mb-1 text-xs text-muted-foreground">{point.label} · {point.isForecast ? 'AI forecast' : 'Actual balance'}</p>
-                  {point.isForecast ? <>
-                    <p className={`text-sm font-bold text-forecast ${hidden ? 'select-none' : ''}`}>{amount(point.expected!, hidden)}</p>
-                    <p className={`text-xs text-muted-foreground ${hidden ? 'select-none' : ''}`}>{amount(point.low!, hidden)} – {amount(point.high!, hidden)}</p>
-                  </> : <p className={`text-sm font-bold text-primary ${hidden ? 'select-none' : ''}`}>{amount(point.actual!, hidden)}</p>}
+                  <p className="mb-1 text-xs text-muted-foreground">{point.label}</p>
+                  {actualValue !== undefined && <>
+                    <p className="text-xs text-muted-foreground">{actualSinceGeneration === undefined ? 'Actual balance' : 'Actual since generation'}</p>
+                    <p className={`${amountClass} ${actualSinceGeneration === undefined ? 'text-primary' : 'text-success'}`}>{amount(actualValue, hidden)}</p>
+                  </>}
+                  {expected !== undefined && range && (actual === undefined || actualSinceGeneration !== undefined) && <>
+                    <p className="text-xs text-muted-foreground">AI forecast</p>
+                    <p className={`${amountClass} text-forecast`}>{amount(expected, hidden)}</p>
+                    <p className={`text-xs text-muted-foreground ${hidden ? 'select-none' : ''}`}>{amount(range[0], hidden)} – {amount(range[1], hidden)}</p>
+                  </>}
                 </div>
               )
             }} />
-            {generationTimestamp !== null && <ReferenceLine x={generationTimestamp} stroke="hsl(var(--muted-foreground))" strokeDasharray="4 4" label={{ value: format(new Date(generationTimestamp), 'yyyy-MM-dd') === format(new Date(), 'yyyy-MM-dd') ? 'Today' : 'Generated', position: historyRange === 'all' ? 'insideTopRight' : 'insideTop', fill: 'hsl(var(--foreground))', fontSize: 11 }} />}
+            {showGenerated && <ReferenceLine x={generationTimestamp} stroke="hsl(var(--muted-foreground))" strokeDasharray="4 4" label={{ ...markerLabel, value: 'Generated', position: generatedLabelPosition }} />}
+            {todayInRange && <ReferenceLine x={todayTimestamp} stroke="hsl(var(--muted-foreground))" strokeDasharray="4 4" label={{ ...markerLabel, value: 'Today', position: todayLabelPosition, dy: showGenerated && todayLabelPosition === generatedLabelPosition ? 14 : 0 }} />}
             <Area type="linear" dataKey="actual" name="Actual cash" stroke="hsl(var(--primary))" strokeWidth={2} fill={`url(#${gradientId})`} connectNulls={false} dot={false} isAnimationActive={false} />
             <Area type="linear" dataKey="range" name="Possible range" stroke="none" fill="hsl(var(--forecast))" fillOpacity={0.16} connectNulls={false} isAnimationActive={false} />
             <Line type="linear" dataKey="expected" name="AI forecast" stroke="hsl(var(--forecast))" strokeWidth={2} strokeDasharray="5 4" dot={false} connectNulls={false} isAnimationActive={false} />
+            {forecastActuals && <Line type="linear" dataKey="actualSinceGeneration" name="Actual since generation" stroke="hsl(var(--success))" strokeWidth={2} dot={false} connectNulls={false} isAnimationActive={false} />}
           </ComposedChart>
         </ResponsiveContainer>
       </div>
-      <p className="mt-3 text-xs leading-relaxed text-muted-foreground">Cash balances in HUF through generation day. The main cash chart uses current data and your selected currency.</p>
+      <p className="mt-3 text-xs leading-relaxed text-muted-foreground">{forecastActuals
+        ? 'Cash balances in HUF. Actual balances since generation use current account settings and exchange rates.'
+        : 'Cash balances in HUF. The saved actual history ends on generation day.'}</p>
     </section>
   )
 }

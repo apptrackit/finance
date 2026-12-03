@@ -25,7 +25,7 @@ const report: FinancialOutlookSnapshot = {
 }
 
 function props(snapshot: FinancialOutlookSnapshot | null = report) {
-  return { snapshot, history: [report], selectedId: snapshot?.id ?? null, onSelect: vi.fn(), onLoadMore: vi.fn(), hasMore: true, transactions: [], accounts: [], convertToHuf: (value: number) => value }
+  return { snapshot, history: [report], selectedId: snapshot?.id ?? null, onSelect: vi.fn(), onLoadMore: vi.fn(), hasMore: true, transactions: [], accounts: [], convertToHuf: (value: number) => value, actualDataReady: true }
 }
 
 describe('FinancialOutlook redesign', () => {
