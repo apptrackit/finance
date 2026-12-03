@@ -14,7 +14,7 @@ import { AccountFilterSelect } from '../common/AccountFilterSelect'
 import { Select } from '../common/select'
 import { Card, CardContent, CardHeader, CardTitle } from '../common/card'
 import { Modal } from '../common/modal'
-import { Plus, ArrowDownLeft, ArrowUpRight, Receipt, Pencil, Trash2, Check, ArrowRightLeft, ChevronDown, MoreHorizontal, SlidersHorizontal, Split, Search, Clock, AlertCircle, Loader2 } from 'lucide-react'
+import { Plus, ArrowDownLeft, ArrowUpRight, Receipt, Pencil, Trash2, Check, ArrowRightLeft, ChevronDown, MoreHorizontal, SlidersHorizontal, Split, Search, Clock, AlertCircle, Loader2, ClipboardList } from 'lucide-react'
 import { format, startOfMonth, endOfMonth, differenceInCalendarDays, parseISO } from 'date-fns'
 import { API_BASE_URL, apiFetch } from '../../config'
 import { usePrivacy } from '../../context/PrivacyContext'
@@ -1426,34 +1426,55 @@ export function TransactionList({
     const outgoing = linked && tx.amount > 0 ? linked : tx
     const incoming = linked && tx.amount > 0 ? tx : linked
     const isReview = isMcpReviewTransaction(tx)
+    const detailsOpen = pendingDetails === tx.id
     const locked = isLocked(tx.account_id) || !!(linked && isLocked(linked.account_id))
     const daysLate = differenceInCalendarDays(parseISO(today), parseISO(tx.date))
     const dateLabel = format(parseISO(tx.date), 'MMM d, yyyy')
-    const statusLabel = isReview ? 'MCP draft' : ready ? daysLate > 0 ? `${daysLate} day${daysLate === 1 ? '' : 's'} late` : 'Due today' : `Expected ${dateLabel}`
+    const statusLabel = ready ? daysLate > 0 ? `${daysLate} day${daysLate === 1 ? '' : 's'} late` : 'Due today' : `Expected ${dateLabel}`
     const actionName = linked ? 'transfer review draft' : group ? isReview ? 'split review draft' : 'split' : isReview ? 'MCP draft' : 'transaction'
     const busy = pendingActionId === tx.id
-    return <div key={tx.id} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 border-t border-border px-3 py-3 sm:flex sm:flex-wrap sm:gap-3 sm:px-4">
+    return <div key={tx.id} className={cn(
+      'grid items-center gap-2 border-t border-border px-3 py-3 sm:flex sm:flex-wrap sm:gap-3 sm:px-4',
+      isReview ? 'grid-cols-[minmax(6rem,1fr)_auto_auto] bg-violet-50/80 dark:bg-violet-400/8' : 'grid-cols-[minmax(0,1fr)_auto_auto]',
+      isReview && (detailsOpen ? 'max-sm:grid-cols-[minmax(0,1fr)_auto]' : 'max-[375px]:grid-cols-[minmax(0,1fr)_auto]'),
+    )}>
       <div aria-hidden="true" className={cn('hidden h-9 w-9 shrink-0 items-center justify-center rounded-[10px] sm:flex', tx.linked_transaction_id || group ? 'bg-primary/10 text-primary' : 'bg-secondary')}>
         {tx.linked_transaction_id ? <ArrowRightLeft className="h-4 w-4" /> : group ? <Split className="h-4 w-4" /> : getCategoryIcon(tx.category_id)}
       </div>
-      <div className="min-w-0 flex-1">
-        <p className="flex items-center gap-2 text-sm font-medium"><button type="button" disabled={locked} aria-expanded={pendingDetails === tx.id} aria-label={`More actions for ${tx.description || (group ? 'split' : getCategoryName(tx.category_id))}`} onClick={() => setPendingDetails(pendingDetails === tx.id ? null : tx.id)} className="flex min-w-0 items-center gap-1 text-left"><span className="truncate">{tx.description || (linked ? 'Transfer' : group ? 'Split' : getCategoryName(tx.category_id))}</span><MoreHorizontal className="h-3 w-3 shrink-0 text-muted-foreground sm:hidden" /></button>{renderRecentBadge(tx)}</p>
-        <p className="mt-0.5 truncate text-xs text-muted-foreground"><span className={cn('font-medium', isReview ? 'text-violet-600 dark:text-violet-300' : ready ? 'text-amber-700 dark:text-amber-300' : '')}>{statusLabel}</span> · {linked ? `${getAccountName(outgoing.account_id)} → ${getAccountName(incoming!.account_id)}` : group ? `Split · ${group.length} lines · ${getAccountName(tx.account_id)}` : `${getCategoryName(tx.category_id)} · ${getAccountName(tx.account_id)}`} · {dateLabel}</p>
+      <div className={cn('min-w-0 flex-1', isReview && !detailsOpen && 'max-[375px]:col-span-full')}>
+        <p className="flex items-center gap-2 text-sm font-medium"><button type="button" disabled={locked} aria-expanded={detailsOpen} aria-label={`More actions for ${tx.description || (group ? 'split' : getCategoryName(tx.category_id))}`} onClick={() => setPendingDetails(detailsOpen ? null : tx.id)} className="flex min-w-0 items-center gap-1 text-left"><span className="truncate">{tx.description || (linked ? 'Transfer' : group ? 'Split' : getCategoryName(tx.category_id))}</span><MoreHorizontal className="h-3 w-3 shrink-0 text-muted-foreground sm:hidden" /></button>{renderRecentBadge(tx)}</p>
+        <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+          {isReview && <span className="shrink-0 whitespace-nowrap rounded-md bg-violet-200/70 px-1.5 py-0.5 font-semibold text-violet-800 dark:bg-violet-400/20 dark:text-violet-200">MCP draft</span>}
+          <p className="truncate">
+            {!isReview && <><span className={cn('font-medium', ready && 'text-amber-700 dark:text-amber-300')}>{statusLabel}</span> · </>}
+            {linked ? `${getAccountName(outgoing.account_id)} → ${getAccountName(incoming!.account_id)}` : group ? `Split · ${group.length} lines · ${getAccountName(tx.account_id)}` : `${getCategoryName(tx.category_id)} · ${getAccountName(tx.account_id)}`} · {dateLabel}
+          </p>
+        </div>
         {isReview && !ready && <p className="mt-1 text-xs text-muted-foreground">Confirm on {dateLabel}</p>}
         {hasPossibleDuplicateFlag(tx.review_flags) && <span className="mt-1 inline-flex items-center gap-1 text-xs text-amber-700 dark:text-amber-300"><AlertCircle className="h-3 w-3" />Possible duplicate</span>}
       </div>
-      <div className="flex max-w-full items-center gap-1 text-right text-sm font-semibold tabular-nums"><div>
+      <div className={cn(
+        'flex max-w-full items-center gap-1 text-right text-sm font-semibold tabular-nums',
+        isReview && !detailsOpen && 'max-[375px]:justify-self-end',
+      )}><div>
         {linked ? <><div><span className="sr-only">Sent </span>{nativeAmount(outgoing.amount, outgoing.account_id, false)}</div><div className="text-xs font-medium text-muted-foreground"><span className="sr-only">Received </span>→ {nativeAmount(incoming!.amount, incoming!.account_id, false)}</div></> : <span className={tx.amount > 0 ? 'text-success' : 'text-foreground'}>{nativeAmount(tx.amount, tx.account_id)}</span>}
       </div>{renderSplitChevron(group ? tx.id : null)}</div>
-      {!locked && <div className="ml-auto flex items-center gap-1 sm:ml-0">
-        {(!tx.linked_transaction_id || isReview) && <Button size="icon" variant="ghost" className={cn("h-11 w-11 sm:h-9 sm:w-9", pendingDetails === tx.id ? "" : "hidden sm:inline-flex")} disabled={pendingActionId !== null} aria-label={linked ? 'Edit transfer review draft' : group ? `Edit ${actionName}` : isReview ? 'Edit MCP draft' : 'Edit upcoming transaction'} onClick={() => handleEdit(outgoing)}><Pencil className="h-3.5 w-3.5" /></Button>}
+      {!locked && <div className={cn(
+        'ml-auto flex items-center gap-1 sm:ml-0',
+        isReview && detailsOpen && 'max-sm:col-span-full',
+      )}>
+        {(!tx.linked_transaction_id || isReview) && <Button size="icon" variant="ghost" className={cn("h-11 w-11 sm:h-9 sm:w-9", !detailsOpen && "hidden sm:inline-flex")} disabled={pendingActionId !== null} aria-label={linked ? 'Edit transfer review draft' : group ? `Edit ${actionName}` : isReview ? 'Edit MCP draft' : 'Edit upcoming transaction'} onClick={() => handleEdit(outgoing)}><Pencil className="h-3.5 w-3.5" /></Button>}
         {ready && (!tx.linked_transaction_id || isReview) && <Button size="sm" variant="ghost" className="h-11 w-11 bg-success/10 p-0 text-success sm:h-9 sm:w-auto sm:px-3" disabled={pendingActionId !== null} aria-label={`Confirm ${actionName}`} onClick={() => handleConfirmUpcoming(outgoing)}>{busy ? <Loader2 className="h-4 w-4 animate-spin sm:mr-1" /> : <Check className="h-4 w-4 sm:mr-1" />}<span className="sr-only sm:not-sr-only">Confirm</span></Button>}
         {!ready && isReview && (!tx.linked_transaction_id || isReview) && <Button size="sm" variant="ghost" className="h-11 w-11 p-0 sm:h-9 sm:w-auto sm:px-3" disabled title={`Can be confirmed on ${dateLabel}`} aria-label={`Confirm ${actionName} available on ${dateLabel}`}><Check className="h-4 w-4 sm:mr-1" /><span className="sr-only sm:not-sr-only">Confirm</span></Button>}
-        {(ready || isReview) && (!tx.linked_transaction_id || isReview) ? <Button size="sm" variant="ghost" className={cn("h-11 px-3 text-muted-foreground sm:h-9", pendingDetails === tx.id ? "" : "hidden sm:inline-flex")} disabled={pendingActionId !== null} aria-label={`Decline ${actionName}`} onClick={() => handleDeclineUpcoming(outgoing)}>Decline</Button>
+        {(ready || isReview) && (!tx.linked_transaction_id || isReview) ? <Button size="sm" variant="ghost" className={cn("h-11 px-3 text-muted-foreground sm:h-9", !detailsOpen && "hidden sm:inline-flex")} disabled={pendingActionId !== null} aria-label={`Decline ${actionName}`} onClick={() => handleDeclineUpcoming(outgoing)}>Decline</Button>
           : !tx.linked_transaction_id && <Button size="icon" variant="ghost" className="h-11 w-11 sm:h-9 sm:w-9" aria-label={group ? 'Delete upcoming split' : 'Delete upcoming transaction'} disabled={deletingId === tx.id} onClick={event => { event.stopPropagation(); if (group && tx.split_id) handleDeleteSplit(tx.split_id); else handleDelete(tx.id) }}><Trash2 className="h-4 w-4" /></Button>}
       </div>}
-      {/* Line amounts end under the item total: leave room for the confirm column (mobile) or the edit, confirm and decline buttons. */}
-      {expanded && group && <ul className={cn('col-span-3 basis-full space-y-1 border-l border-border pl-3 sm:ml-12', locked ? 'pr-6' : 'pr-[4.75rem] sm:pr-[15.3rem]')} aria-label="Split lines">
+      {/* Align split amounts with the total above, allowing for actions when they share its row. */}
+      {expanded && group && <ul className={cn(
+        'col-span-full basis-full space-y-1 border-l border-border pl-3 sm:ml-12',
+        locked ? 'pr-6' : 'pr-[4.75rem] sm:pr-[15.3rem]',
+        isReview && detailsOpen && 'max-sm:pr-6',
+      )} aria-label="Split lines">
         {group.map(line => <li key={line.id} className="flex items-center gap-2 text-xs text-muted-foreground"><span aria-hidden="true">{getCategoryIcon(line.category_id)}</span><span className="min-w-0 flex-1 truncate">{getCategoryName(line.category_id)}{line.description ? ` · ${line.description}` : ''}</span><span className="tabular-nums">{nativeAmount(line.amount, line.account_id, true)}</span></li>)}
       </ul>}
     </div>
@@ -1795,8 +1816,22 @@ export function TransactionList({
           accountFiltered={accountFilter !== 'all'} accounts={accounts} currentMonth={currentMonth} privacyMode={privacyMode}
           getCategoryName={getCategoryName} getCategoryIcon={getCategoryIcon} getAccountName={getAccountName} getAccountCurrency={getAccountCurrency} convertToMasterCurrency={convertToMasterCurrency} masterCurrency={masterCurrency} sortOrder={sortOrder} />
         : <div className="space-y-4">
-          {reviewTransactions.length > 0 && <section aria-labelledby="review-heading" className="overflow-hidden rounded-xl border border-border">
-            <div className="flex items-center gap-2 px-4 py-3"><h3 id="review-heading" className="text-sm font-semibold">Needs review</h3><span className="rounded-full bg-secondary px-2 py-0.5 text-xs">{reviewTransactions.length}</span><span className="ml-auto hidden text-xs text-muted-foreground sm:block">Balances change only after confirmation</span></div>
+          {reviewTransactions.length > 0 && <section aria-labelledby="review-heading" className={cn(
+            'overflow-hidden rounded-xl border',
+            mcpReviewCount > 0 ? 'border-violet-300 dark:border-violet-400/45' : 'border-border',
+          )}>
+            <div className={cn('flex flex-wrap items-center gap-x-2 gap-y-1 px-4 py-3', mcpReviewCount > 0 && 'bg-violet-100 dark:bg-violet-400/15')}>
+              {mcpReviewCount > 0 && <ClipboardList aria-hidden="true" className="h-4 w-4 shrink-0 text-violet-700 dark:text-violet-300" />}
+              <h3 id="review-heading" className="text-sm font-semibold">Needs review</h3>
+              <span className={cn(
+                'rounded-full px-2 py-0.5 text-xs',
+                mcpReviewCount > 0 ? 'bg-violet-200/80 text-violet-800 dark:bg-violet-400/20 dark:text-violet-200' : 'bg-secondary',
+              )}>{reviewTransactions.length}</span>
+              <span className={cn(
+                'ml-auto hidden text-xs text-muted-foreground sm:block',
+                mcpReviewCount > 0 && 'dark:text-foreground/65',
+              )}>Balances change only after confirmation</span>
+            </div>
             {Array.from(reviewDateGroups, ([date, items]) => <section key={date} aria-label={format(parseISO(date), 'EEEE, MMM d, yyyy')}>
               <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 border-t border-border bg-secondary/30 px-3 py-2 text-xs text-muted-foreground sm:px-4">
                 <h4>{format(parseISO(date), 'EEE, MMM d, yyyy')}</h4>

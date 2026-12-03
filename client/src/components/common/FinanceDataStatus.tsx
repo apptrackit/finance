@@ -38,14 +38,20 @@ export function FinanceDataStatus({ datasets, onRetry, compact = false }: { data
 
 // A failed first load must never reach a child's normal empty state or totals.
 // A refresh keeps mounted views and form drafts intact.
-export function FinanceDataBoundary({ label, datasets, children }: { label: string; datasets: NamedDataStatus[]; children: ReactNode }) {
+export function FinanceDataBoundary({ label, datasets, children, renderFallback }: {
+  label: string
+  datasets: NamedDataStatus[]
+  children: ReactNode
+  renderFallback?: (message: string) => ReactNode
+}) {
   const missing = datasets.filter(({ status }) => !status.loaded)
   if (missing.length === 0) return children
-  const failed = missing.some(({ status }) => status.error)
+  const message = missing.some(({ status }) => status.error) ? 'Data unavailable.' : 'Loading…'
+  if (renderFallback) return renderFallback(message)
   return (
     <div role="status" className="rounded-xl border border-border/50 bg-card p-4 text-sm text-muted-foreground">
       <p className="font-medium text-foreground">{label}</p>
-      <p className="mt-1">{failed ? 'Data unavailable.' : 'Loading…'}</p>
+      <p className="mt-1">{message}</p>
     </div>
   )
 }
