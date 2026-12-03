@@ -1,19 +1,20 @@
 import { fireEvent, render, screen } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AICashOutlookChart } from './AICashOutlookChart'
 import type { FinancialOutlookSnapshot } from './types'
 
-const privacy = vi.hoisted(() => ({ mode: 'visible', tooltip: false }))
+const privacy = vi.hoisted(() => ({ mode: 'visible', tooltip: null as object | null }))
 vi.mock('../../context/PrivacyContext', () => ({ usePrivacy: () => ({ privacyMode: privacy.mode }) }))
 vi.mock('recharts', () => ({
   ResponsiveContainer: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   ComposedChart: ({ data, children }: { data: Array<{ label: string; actual?: number }>; children: React.ReactNode }) => (
     <div data-testid="forecast-chart" data-points={JSON.stringify(data)} data-first-date={data[0]?.label} data-first-balance={data[0]?.actual} data-last-date={data.at(-1)?.label} data-anchor-balance={data.find(point => point.label === 'Jun 28, 2026')?.actual}>{children}</div>
   ),
-  Area: () => null, Line: () => null, ReferenceLine: () => null,
+  Area: () => null, Line: () => null,
+  ReferenceLine: ({ label, strokeDasharray }: { label: { value: string }; strokeDasharray: string }) => <span data-dash={strokeDasharray}>{label.value}</span>,
   CartesianGrid: () => null, XAxis: () => null,
   YAxis: ({ tickFormatter }: { tickFormatter: (value: number) => string }) => <span data-testid="cash-axis">{tickFormatter(-1_200_000)}</span>,
-  Tooltip: ({ content }: { content: (props: { active: boolean; payload: Array<{ payload: object }> }) => React.ReactNode }) => privacy.tooltip ? content({ active: true, payload: [{ payload: { label: 'Oct 2, 2026', isForecast: true, expected: 12345, low: 11234, high: 14567 } }] }) : null,
+  Tooltip: ({ content }: { content: (props: { active: boolean; payload: Array<{ payload: object }> }) => React.ReactNode }) => privacy.tooltip ? content({ active: true, payload: [{ payload: privacy.tooltip }] }) : null,
 }))
 
 function snapshot(generationDate: string, extended = true): FinancialOutlookSnapshot {
@@ -32,7 +33,13 @@ function snapshot(generationDate: string, extended = true): FinancialOutlookSnap
   } as FinancialOutlookSnapshot
 }
 
-const props = { transactions: [], accounts: [], convertToHuf: (value: number) => value }
+const props = { transactions: [], accounts: [], convertToHuf: (value: number) => value, actualDataReady: true }
+
+afterEach(() => {
+  vi.useRealTimers()
+  privacy.mode = 'visible'
+  privacy.tooltip = null
+})
 
 describe('AICashOutlookChart history ranges', () => {
   it('switches to 30-day history while preserving the full forecast and bounded ranges', () => {
@@ -52,18 +59,18 @@ describe('AICashOutlookChart history ranges', () => {
   })
 
   it('masks forecast tooltip amounts and chart axes in hidden privacy mode', () => {
-    privacy.tooltip = true
+    privacy.tooltip = { label: 'Oct 2, 2026', actualSinceGeneration: 12500, expected: 12345, range: [11234, 14567] }
     const { rerender } = render(<AICashOutlookChart snapshot={snapshot('2026-09-25')} {...props} />)
     expect(screen.getByText(/12\s345 HUF/)).toBeInTheDocument()
+    expect(screen.getByText(/12\s500 HUF/)).toBeInTheDocument()
     expect(screen.getByTestId('cash-axis')).toHaveTextContent('-1.2M')
     privacy.mode = 'hidden'
     rerender(<AICashOutlookChart snapshot={snapshot('2026-09-25')} {...props} />)
     expect(screen.queryByText(/12\s345 HUF/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/12\s500 HUF/)).not.toBeInTheDocument()
     expect(screen.queryByText(/11\s234/)).not.toBeInTheDocument()
     expect(screen.queryByText(/14\s567/)).not.toBeInTheDocument()
     expect(screen.getByTestId('cash-axis')).toHaveTextContent('••••')
-    privacy.mode = 'visible'
-    privacy.tooltip = false
   })
 
   it('retains daily spikes in all-time history and prefers saved daily values to monthly samples', () => {
@@ -88,7 +95,7 @@ describe('AICashOutlookChart history ranges', () => {
     const all = JSON.parse(screen.getByTestId('forecast-chart').getAttribute('data-points')!)
     expect(all.filter((point: { timestamp: number }) => point.timestamp >= year[0].timestamp)).toEqual(year)
     expect(all.find((point: { label: string }) => point.label === 'Apr 10, 2026').actual).toBe(3000)
-    expect(all.find((point: { label: string }) => point.label === 'Sep 25, 2026')).toMatchObject({ actual: 1000, expected: 1000, isForecast: false })
+    expect(all.find((point: { label: string }) => point.label === 'Sep 25, 2026')).toMatchObject({ actual: 1000, expected: 1000 })
     expect(screen.getByText(/uses saved monthly balances/)).toBeInTheDocument()
     expect(JSON.stringify(report)).toBe(saved)
   })
@@ -125,13 +132,13 @@ describe('AICashOutlookChart history ranges', () => {
       { id: 'pending', account_id: 'cash', date: '2026-02-01', amount: 900, status: 'pending' as const },
       { id: 'missing-fx', account_id: 'eur', date: '2025-01-01', amount: 300, status: 'posted' as const },
     ]
-    render(<AICashOutlookChart snapshot={snapshot('2026-09-25', false)} transactions={transactions} accounts={[{ id: 'cash', name: 'Cash', type: 'checking', balance: 1300, currency: 'HUF' }, { id: 'eur', name: 'EUR cash', type: 'checking', balance: 300, currency: 'EUR' }]} convertToHuf={(value, id) => id === 'cash' ? value : null} />)
+    render(<AICashOutlookChart {...props} snapshot={snapshot('2026-09-25', false)} transactions={transactions} accounts={[{ id: 'cash', name: 'Cash', type: 'checking', balance: 1300, currency: 'HUF' }, { id: 'eur', name: 'EUR cash', type: 'checking', balance: 300, currency: 'EUR' }]} convertToHuf={(value, id) => id === 'cash' ? value : null} />)
     fireEvent.click(screen.getByRole('radio', { name: '1 year' }))
     expect(screen.getByTestId('forecast-chart')).toHaveAttribute('data-first-date', 'Oct 20, 2025')
     expect(screen.getByTestId('forecast-chart')).toHaveAttribute('data-first-balance', '800')
     expect(screen.getByTestId('forecast-chart')).toHaveAttribute('data-anchor-balance', '1000')
     expect(screen.getByText(/reconstructed using current transactions/)).toBeInTheDocument()
-    expect(screen.getByText(/no exchange rate/)).toBeInTheDocument()
+    expect(screen.getByText(/their earlier movements are excluded/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('radio', { name: 'All time' }))
     expect(screen.getByTestId('forecast-chart')).toHaveAttribute('data-first-date', 'Oct 20, 2025')
   })
@@ -139,12 +146,87 @@ describe('AICashOutlookChart history ranges', () => {
   it('uses forecast day zero when a legacy snapshot has no saved actual history', () => {
     const legacy = snapshot('2026-09-25', false)
     legacy.cash_balance_history = []
-    render(<AICashOutlookChart snapshot={legacy} transactions={[
+    render(<AICashOutlookChart {...props} snapshot={legacy} transactions={[
       { id: 'income', account_id: 'cash', date: '2025-10-20', amount: 200, status: 'posted' },
       { id: 'later', account_id: 'cash', date: '2026-10-01', amount: 500, status: 'posted' },
     ]} accounts={[{ id: 'cash', name: 'Cash', type: 'checking', balance: 1700, currency: 'HUF' }]} convertToHuf={value => value} />)
     fireEvent.click(screen.getByRole('radio', { name: 'All time' }))
     expect(screen.getByTestId('forecast-chart')).toHaveAttribute('data-first-date', 'Oct 20, 2025')
     expect(screen.getByTestId('forecast-chart')).toHaveAttribute('data-first-balance', '1000')
+  })
+
+  it('overlays posted cash in every range through the viewer’s today', () => {
+    vi.setSystemTime(new Date(2026, 9, 1, 0, 30))
+    const report = snapshot('2026-09-26')
+    const saved = JSON.stringify(report)
+    const date = '2026-09-28'
+    render(<AICashOutlookChart {...props}
+      snapshot={report}
+      accounts={[
+        { id: 'cash', name: 'Cash', type: 'checking', balance: 900, currency: 'HUF' },
+        { id: 'eur', name: 'EUR', type: 'checking', balance: 2, currency: 'EUR' },
+        { id: 'investment', name: 'Investment', type: 'investment', balance: 20, currency: 'EUR' },
+        { id: 'excluded', name: 'Excluded', type: 'checking', balance: 1000, currency: 'HUF', exclude_from_cash_balance: true },
+      ]}
+      transactions={[
+        { id: 'transfer-out', account_id: 'cash', date, amount: -300, linked_transaction_id: 'transfer-in', status: 'posted' },
+        { id: 'transfer-in', account_id: 'eur', date, amount: 1, linked_transaction_id: 'transfer-out', status: 'posted' },
+        { id: 'today', account_id: 'cash', date: '2026-10-01', amount: 200, status: 'posted' },
+        { id: 'pending', account_id: 'cash', date, amount: 900, status: 'pending' },
+        { id: 'cancelled', account_id: 'cash', date, amount: 900, status: 'cancelled' },
+        { id: 'future', account_id: 'cash', date: '2026-10-02', amount: 900, status: 'posted' },
+        { id: 'investment', account_id: 'investment', date, amount: 900, status: 'posted' },
+        { id: 'excluded', account_id: 'excluded', date, amount: 900, status: 'posted' },
+      ]}
+      convertToHuf={(value, id) => id === 'eur' ? value * 400 : value} />)
+
+    for (const [range, start] of [
+      ['30 days', 'Aug 28, 2026'], ['90 days', 'Jun 29, 2026'], ['1 year', 'Sep 26, 2025'], ['All time', 'Jan 1, 2020'],
+    ]) {
+      fireEvent.click(screen.getByRole('radio', { name: range }))
+      const chart = screen.getByTestId('forecast-chart')
+      expect(chart).toHaveAttribute('data-first-date', start)
+      expect(chart).toHaveAttribute('data-last-date', 'Dec 25, 2026')
+      const points = JSON.parse(chart.getAttribute('data-points')!)
+      expect(points.filter((point: { actualSinceGeneration?: number }) => point.actualSinceGeneration !== undefined))
+        .toEqual([
+          ['Sep 26, 2026', 1400], ['Sep 27, 2026', 1400], ['Sep 28, 2026', 1500],
+          ['Sep 29, 2026', 1500], ['Sep 30, 2026', 1500], ['Oct 1, 2026', 1700],
+        ].map(([label, actualSinceGeneration]) => expect.objectContaining({ label, actualSinceGeneration, expected: 1000 })))
+      expect(screen.getByText('Generated')).toHaveAttribute('data-dash', '4 4')
+      expect(screen.getByText('Today')).toHaveAttribute('data-dash', '4 4')
+      expect(screen.getByText('Actual since generation')).toBeInTheDocument()
+    }
+    expect(JSON.stringify(report)).toBe(saved)
+  })
+
+  it('rewinds movements beyond expired forecasts and keeps Today outside the chart', () => {
+    vi.setSystemTime(new Date(2026, 11, 26, 12))
+    render(<AICashOutlookChart {...props} snapshot={snapshot('2026-09-26')}
+      accounts={[{ id: 'cash', name: 'Cash', type: 'checking', balance: 1300, currency: 'HUF' }]}
+      transactions={[{ id: 'after-horizon', account_id: 'cash', date: '2026-12-26', amount: 300, status: 'posted' }]} />)
+    const points = JSON.parse(screen.getByTestId('forecast-chart').getAttribute('data-points')!)
+    expect(points.at(-1)).toMatchObject({ label: 'Dec 25, 2026', actualSinceGeneration: 1000 })
+    expect(screen.queryByText('Today')).not.toBeInTheDocument()
+  })
+
+  it('shares one marker on generation day and waits for complete actual data on later days', () => {
+    vi.setSystemTime(new Date(2026, 8, 26, 12))
+    const report = snapshot('2026-09-26')
+    const accounts = [{ id: 'eur', name: 'EUR', type: 'checking', balance: 2, currency: 'EUR' }]
+    const { rerender } = render(<AICashOutlookChart {...props} snapshot={report} accounts={accounts} />)
+    expect(screen.getByText('Today')).toBeInTheDocument()
+    expect(screen.queryByText('Generated')).not.toBeInTheDocument()
+    expect(screen.queryByText('Actual since generation')).not.toBeInTheDocument()
+
+    vi.setSystemTime(new Date(2026, 8, 27, 12))
+    rerender(<AICashOutlookChart {...props} snapshot={report} accounts={accounts} actualDataReady={false} />)
+    expect(screen.getByText('Today')).toBeInTheDocument()
+    expect(screen.getByText('Generated')).toBeInTheDocument()
+    expect(screen.queryByText('Actual since generation')).not.toBeInTheDocument()
+
+    rerender(<AICashOutlookChart {...props} snapshot={report} accounts={accounts} convertToHuf={() => null} />)
+    expect(screen.getByText(/unavailable until exchange rates/)).toBeInTheDocument()
+    expect(screen.queryByText('Actual since generation')).not.toBeInTheDocument()
   })
 })
