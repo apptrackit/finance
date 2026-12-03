@@ -73,6 +73,21 @@ describe('dashboard summary', () => {
     expect(summary).toHaveTextContent('105 000')
   })
 
+  it('uses the balance detail row for an investment load failure and keeps cash visible', () => {
+    const statuses = state.finance.dataStatus as Record<string, object>
+    statuses.investment = { loaded: false, loading: false, stale: false, error: true }
+    state.finance.investmentValue = null
+    state.finance.upcomingTransactions = []
+    mount()
+
+    const summary = screen.getByRole('region', { name: 'Dashboard summary' })
+    const status = within(summary).getByRole('status')
+    expect(status).toHaveTextContent('Data unavailable.')
+    expect(status.parentElement).toHaveClass('dashboard-balance-detail')
+    expect(status.closest('.dashboard-summary-balance')).toHaveTextContent('Net worth')
+    expect(within(summary).getByText('100 000')).toBeVisible()
+  })
+
   it('keeps native values and makes required missing-rate totals unavailable', () => {
     state.finance.accounts = [{ id: 'cash', name: 'Foreign account', balance: 10, currency: 'MXN', type: 'cash' }]
     state.finance.netWorth = null
