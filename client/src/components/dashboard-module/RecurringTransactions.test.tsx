@@ -47,6 +47,7 @@ describe('yearly recurring schedules', () => {
     vi.stubGlobal('fetch', vi.fn(async () => Response.json([])))
     render(<RecurringTransactions accounts={accounts} categories={categories} addRequest requestKey="new-schedule" />)
     expect(await screen.findByLabelText('Description (optional)')).toHaveValue('')
+    expect(within(screen.getByLabelText('Account')).getByRole('option', { name: '🇭🇺 Test cash • 1 000 HUF' })).toHaveValue('cash')
   })
 
   it.each([
@@ -111,5 +112,7 @@ describe('yearly recurring schedules', () => {
     expect(screen.getByText(/03\.31/)).toBeInTheDocument()
     expect(screen.getByTitle('Annual bill - Test cash - ••••')).toBeInTheDocument()
     expect(screen.queryByTitle('Annual bill - Test cash - 25')).not.toBeInTheDocument()
+    await openEdit()
+    expect(within(screen.getByLabelText('Account')).getByRole('option', { name: '🇭🇺 Test cash • •••••• HUF' })).toHaveValue('cash')
   })
 })
