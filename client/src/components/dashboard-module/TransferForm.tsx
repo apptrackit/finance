@@ -5,6 +5,7 @@ import { Button } from '../common/button'
 import { Input } from '../common/input'
 import { Label } from '../common/label'
 import { formatCalculatedAmount, parseAmount } from '../../lib/amount'
+import { cashAccountPickerBalance, cashAccountPickerLabel, cashAccountPickerName } from '../../lib/cash-account-label'
 import { cn } from '../../lib/utils'
 
 export type TransferAccount = {
@@ -92,13 +93,13 @@ export function TransferForm(props: TransferFormProps) {
         <div className="flex min-w-0 items-center gap-2.5">
           <Label htmlFor={field} className="w-8 shrink-0 text-xs font-normal text-muted-foreground">{direction}</Label>
           <div className="relative -ml-2 flex h-7 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 hover:bg-secondary">
-            <span className={cn('min-w-0 truncate text-sm font-medium', !account && 'text-muted-foreground')}>{account?.name || 'Choose account'}</span>
-            {account && <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{displayAmount(account, account.balance)} {account.currency}</span>}
+            <span className={cn('min-w-0 truncate text-sm font-medium', !account && 'text-muted-foreground')}>{account ? cashAccountPickerName(account) : 'Choose account'}</span>
+            {account && <span className="shrink-0 text-xs tabular-nums text-muted-foreground"><span aria-hidden="true">• </span>{cashAccountPickerBalance(account, props.hideBalance(account))}</span>}
             <ChevronsUpDown className="ml-auto h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
             <select id={field} aria-label={`${direction} account`} value={data[field]} onChange={event => props.onAccountChange(field, event.target.value)} required disabled={submitting}
               className="absolute inset-0 h-full w-full cursor-pointer opacity-0">
               <option value="">Choose account</option>
-              {selectable.map(option => <option key={option.id} value={option.id}>{option.name} · {displayAmount(option, option.balance)} {option.currency}</option>)}
+              {selectable.map(option => <option key={option.id} value={option.id}>{cashAccountPickerLabel(option, props.hideBalance(option))}</option>)}
             </select>
           </div>
         </div>

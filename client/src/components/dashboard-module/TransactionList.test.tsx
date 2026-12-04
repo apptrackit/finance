@@ -211,6 +211,8 @@ describe('TransactionList redesigned transfers', () => {
     const dialog = screen.getByRole('dialog')
     const from = within(dialog).getByRole('combobox', { name: 'From account' })
     const to = within(dialog).getByRole('combobox', { name: 'To account' })
+    expect(within(from).getByRole('option', { name: '🇭🇺 Savings • 900 HUF' })).toBeInTheDocument()
+    expect(within(to).getByRole('option', { name: '🇪🇺 Travel • 110 EUR' })).toBeInTheDocument()
     expect(within(from).queryByRole('option', { name: /Locked cash|Archived cash/ })).not.toBeInTheDocument()
     await user.selectOptions(from, 'source')
     await user.selectOptions(to, 'other')
@@ -242,12 +244,41 @@ it('hides balances in cards, account options, projected balances, and insufficie
   expect(dialog).not.toHaveTextContent('110 EUR')
   expect(dialog).toHaveTextContent('After transfer •••••• HUF')
   const from = within(dialog).getByRole('combobox', { name: 'From account' })
-  expect(within(from).getByRole('option', { name: 'Savings · •••••• HUF' })).toBeInTheDocument()
+  expect(within(from).getByRole('option', { name: '🇭🇺 Savings • •••••• HUF' })).toBeInTheDocument()
   const amount = within(dialog).getByLabelText('Amount to Send (HUF)')
   await user.clear(amount)
   await user.type(amount, '1200')
   expect(dialog).toHaveTextContent('Amount exceeds the available balance.')
   expect(dialog).not.toHaveTextContent('200 HUF more')
+})
+
+it.each([
+  { mode: 'visible', mxn: '123 000 MXN', usd: '-1 234,50 USD', unmapped: '0 XYZ' },
+  { mode: 'hidden', mxn: '•••••• MXN', usd: '•••••• USD', unmapped: '•••••• XYZ' },
+] as const)('shows $mode cash account labels on desktop and in the mobile picker', async ({ mode, mxn, usd, unmapped }) => {
+  privacy.mode = mode
+  const user = userEvent.setup()
+  renderTransfers({
+    composerOnly: true, openRequest: 1, transactions: [],
+    accounts: [
+      { id: 'mxn', name: 'Revolut', balance: 123000, currency: 'MXN', type: 'cash' },
+      { id: 'usd', name: 'Revolut', balance: -1234.5, currency: 'USD', type: 'cash' },
+      { id: 'unmapped', name: 'Other', balance: 0, currency: 'XYZ', type: 'cash' },
+    ],
+  })
+
+  const dialog = within(screen.getByRole('dialog'))
+  const desktop = dialog.getByLabelText('Account', { selector: '#account' })
+  expect(within(desktop).getByRole('option', { name: `🇲🇽 Revolut • ${mxn}` })).toHaveValue('mxn')
+  expect(within(desktop).getByRole('option', { name: `🇺🇸 Revolut • ${usd}` })).toHaveValue('usd')
+  expect(within(desktop).getByRole('option', { name: `Other • ${unmapped}` })).toHaveValue('unmapped')
+
+  const mobile = dialog.getByRole('button', { name: 'Select account' })
+  await user.click(mobile)
+  const mobileSelect = dialog.getByLabelText('Account', { selector: '#account-mobile' })
+  await user.selectOptions(mobileSelect, within(mobileSelect).getByRole('option', { name: `🇲🇽 Revolut • ${mxn}` }))
+  expect(mobile).toHaveTextContent(`🇲🇽 Revolut • ${mxn}`)
+  expect(desktop).toHaveValue('mxn')
 })
 
 it('retains a manual conversion when a late market-rate request completes', async () => {

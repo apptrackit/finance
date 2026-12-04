@@ -23,6 +23,7 @@ import { SplitLinesEditor } from './SplitLinesEditor'
 import { resolveSplit, startSplit, newSplitLine, toSplitPayloadLines, type SplitLineDraft } from '../../lib/transaction-split'
 import { AmountInput } from '../common/amount-input'
 import { formatAmount, formatCalculatedAmount, formatStoredCashAmount, parseAmount, sumAmounts } from '../../lib/amount'
+import { cashAccountPickerLabel } from '../../lib/cash-account-label'
 import type { PendingKind } from '../../lib/transaction-review'
 import { getMcpReviewItems, hasPossibleDuplicateFlag, isMcpReviewTransaction } from '../../lib/transaction-review'
 import { TransactionCalendar } from './TransactionCalendar'
@@ -256,6 +257,12 @@ export function TransactionList({
   const today = getLocalDateString()
   const isUpcomingForm = formData.type !== 'transfer' && formData.date > today
   const selectedAccount = accounts.find(account => account.id === formData.account_id)
+  const selectedAccountLabel = selectedAccount?.type === 'cash'
+    ? cashAccountPickerLabel(selectedAccount, privacyMode === 'hidden')
+    : selectedAccount?.name
+  const cashAccountOptions = isAdding && formData.type !== 'transfer' ? accounts
+    .filter(account => account.type === 'cash' && !account.is_locked && account.archived_at == null)
+    .map(account => <option key={account.id} value={account.id}>{cashAccountPickerLabel(account, privacyMode === 'hidden')}</option>) : null
   const splitResolution = splitLines ? resolveSplit(formData.amount, splitLines) : null
   // A pending split (an MCP review draft) stays pending when edited, so it may keep a future date.
   const editingPendingSplit = !!editingSplitId && upcomingTransactions.some(tx => tx.split_id === editingSplitId)
@@ -1651,12 +1658,14 @@ export function TransactionList({
                       <button
                         type="button"
                         onClick={() => setIsAccountOpen(!isAccountOpen)}
-                        className="w-full flex items-center justify-between h-10 rounded-lg border border-border bg-background/50 px-3 py-2 text-sm text-foreground hover:border-border/80 hover:bg-background/80 transition-all"
+                        aria-label={selectedAccountLabel ? `Account, ${selectedAccountLabel}` : 'Select account'}
+                        aria-expanded={isAccountOpen}
+                        className="w-full flex items-center justify-between gap-2 h-10 rounded-lg border border-border bg-background/50 px-3 py-2 text-sm text-foreground hover:border-border/80 hover:bg-background/80 transition-all"
                       >
                         <span className="text-muted-foreground text-xs">Account</span>
                         <span className="flex items-center gap-1.5 min-w-0">
                           <span className="truncate text-xs">
-                            {accounts.find(a => a.id === formData.account_id)?.name || 'Select'}
+                            {selectedAccountLabel || 'Select'}
                           </span>
                           <ChevronDown className={`h-3.5 w-3.5 flex-shrink-0 transition-transform ${isAccountOpen ? 'rotate-180' : ''}`} />
                         </span>
@@ -1665,14 +1674,13 @@ export function TransactionList({
                         <div className="mt-1">
                           <Select
                             id="account-mobile"
+                            aria-label="Account"
                             value={formData.account_id}
                             onChange={e => { setFormData({...formData, account_id: e.target.value}); setIsAccountOpen(false) }}
                             required
                           >
                             <option value="">Select Account</option>
-                            {accounts.filter(acc => !isLocked(acc.id) && acc.type !== 'investment').map(acc => (
-                              <option key={acc.id} value={acc.id}>{acc.name}</option>
-                            ))}
+                            {cashAccountOptions}
                           </Select>
                         </div>
                       )}
@@ -1687,9 +1695,7 @@ export function TransactionList({
                         required
                       >
                         <option value="">Select Account</option>
-                        {accounts.filter(acc => !isLocked(acc.id) && acc.type !== 'investment').map(acc => (
-                          <option key={acc.id} value={acc.id}>{acc.name}</option>
-                        ))}
+                        {cashAccountOptions}
                       </Select>
                     </div>
                   </div>

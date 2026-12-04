@@ -12,6 +12,7 @@ import { useAlert } from '../../context/AlertContext'
 import { usePrivacy } from '../../context/PrivacyContext'
 import { AmountInput } from '../common/amount-input'
 import { formatAmount, parseAmount } from '../../lib/amount'
+import { cashAccountPickerLabel } from '../../lib/cash-account-label'
 
 // Helper function to convert Date to local YYYY-MM-DD string (no timezone conversion)
 function toLocalDateString(date: Date): string {
@@ -1092,7 +1093,7 @@ export function RecurringTransactions({
 
             {formData.type === 'transaction' && (
               <>
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div className="space-y-2">
                     <Label htmlFor="transaction_type">Transaction Type</Label>
                     <Select
@@ -1132,7 +1133,7 @@ export function RecurringTransactions({
                       <option value="">Select account</option>
                       {cashAccounts.map(account => (
                         <option key={account.id} value={account.id}>
-                          {account.name} ({account.currency})
+                          {cashAccountPickerLabel(account, privacyMode === 'hidden')}
                         </option>
                       ))}
                     </Select>
@@ -1172,7 +1173,7 @@ export function RecurringTransactions({
 
             {formData.type === 'transfer' && (
               <>
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div className="space-y-2">
                     <Label htmlFor="from_account">From Account</Label>
                     <Select
@@ -1184,7 +1185,7 @@ export function RecurringTransactions({
                       <option value="">Select account</option>
                       {cashAccounts.map(account => (
                         <option key={account.id} value={account.id}>
-                          {account.name} ({account.currency})
+                          {cashAccountPickerLabel(account, privacyMode === 'hidden')}
                         </option>
                       ))}
                     </Select>
@@ -1201,7 +1202,7 @@ export function RecurringTransactions({
                       <option value="">Select account</option>
                       {cashAccounts.filter(a => a.id !== formData.account_id).map(account => (
                         <option key={account.id} value={account.id}>
-                          {account.name} ({account.currency})
+                          {cashAccountPickerLabel(account, privacyMode === 'hidden')}
                         </option>
                       ))}
                     </Select>
