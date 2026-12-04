@@ -1,10 +1,39 @@
 # Changelog
 
-This file covers every published [GitHub release](https://github.com/apptrackit/finance/releases) through **v4.2**, newest first. Release dates are GitHub publication dates in UTC. Entries summarize the release notes, linked pull requests, and changes between tags.
+This file covers every published [GitHub release](https://github.com/apptrackit/finance/releases) through **v4.3**, newest first. Release dates are GitHub publication dates in UTC. Entries summarize the release notes, linked pull requests, and changes between tags.
 
 Intermediate package/UI version bumps are grouped under the next published GitHub release, rather than presented as separately published releases. The former README's **v1.6.3** notes are retained under v1.7, the release that included them.
 
 ## Unreleased
+
+## v4.3 — 2026-12-05
+
+[GitHub release](https://github.com/apptrackit/finance/releases/tag/v4.3) · [Compare v4.2…v4.3](https://github.com/apptrackit/finance/compare/v4.2...v4.3)
+
+### Highlights
+
+- Compare a saved AI cash forecast with the balances that followed.
+- Spot MCP drafts in the Dashboard review queue and identify cash accounts by currency and balance when entering transactions.
+- Review precise confirmation previews and split totals, including fractional amounts.
+
+### Added
+
+- Saved AI forecasts now show a daily actual cash balance line in all four chart ranges, alongside the original forecast and uncertainty band. Actuals are reconstructed from posted cash activity and current exchange rates through today or the forecast end, whichever comes first. The chart marks today when visible, masks amounts in privacy mode, and omits the line when the required data is unavailable. [#210](https://github.com/apptrackit/finance/pull/210)
+
+### Changed
+
+- Dashboard highlights the review queue in violet when the current filters show MCP drafts. Single transactions, transfers, and splits carry an MCP draft badge, and their amounts and actions have more room on narrow screens. [#206](https://github.com/apptrackit/finance/pull/206)
+- Cash account dropdowns for transactions, splits, transfers, and recurring entries show the account’s currency flag where available and its current native balance. Privacy mode masks the balance and keeps the currency visible. Recurring account fields stack on narrower screens. [#212](https://github.com/apptrackit/finance/pull/212)
+- Bumped the root application version to **4.3**, used by the API version endpoint and sidebar.
+
+### Fixed
+
+- Dashboard confirmation previews and split totals now use decimal arithmetic so fractional cash amounts and negative resulting balances display without floating-point residue. [#204](https://github.com/apptrackit/finance/pull/204)
+- The Dashboard Cash tile stays aligned and visible when investment data fails to load. The Net worth tile shows its unavailable message below the amount row. [#208](https://github.com/apptrackit/finance/pull/208)
+
+### Migration and upgrade notes
+
+- Existing v4.2 deployments can reuse their database schema, authentication configuration, and MCP tools. Refresh the frontend or PWA after deployment to load the updated charts and Dashboard. Release publication and deployment are separate.
 
 ## v4.2 — 2026-11-08
 
