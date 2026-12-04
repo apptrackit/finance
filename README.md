@@ -184,7 +184,7 @@ finance/
 
 - **Node.js 22.23.2** (the tested CI version, recorded in `.node-version`) and npm. The package engine range also permits newer supported Node releases; use the pinned version for consistent local integration tests.
 - Git. Wrangler is installed with the workspace dependencies.
-- A Cloudflare account to provision the D1 database and deploy Workers/Pages. Local API development uses Wrangler's local D1 state.
+The latest published release is [v4.3](https://github.com/apptrackit/finance/releases/tag/v4.3). This README describes the current source tree; see the [v4.3 changelog](CHANGELOG.md#v43--2026-12-05) for release details.
 
 Run commands from the repository root unless a command explicitly changes directory.
 
