@@ -1,6 +1,8 @@
 import { z } from 'zod'
 
 export const CreateRecurringScheduleSchema = z.object({
+  estimate_method: z.enum(['median','last','fixed']).nullable().optional(),
+  history_ids: z.array(z.string().min(1).max(128)).max(24).optional(),
   type: z.enum(['transaction', 'transfer']),
   frequency: z.enum(['daily', 'weekly', 'monthly', 'yearly']),
   day_of_week: z.number().int().min(0).max(6).optional(),
@@ -16,7 +18,7 @@ export const CreateRecurringScheduleSchema = z.object({
   end_date: z.iso.date().nullable().optional(),
 })
 
-export const UpdateRecurringScheduleSchema = CreateRecurringScheduleSchema.partial().extend({
+export const UpdateRecurringScheduleSchema = CreateRecurringScheduleSchema.omit({ history_ids: true }).partial().extend({
   amount_to: z.number().finite().positive().nullable().optional(),
   description: z.string().max(500).nullable().transform(value => value === '' ? null : value).optional(),
   is_active: z.boolean().optional(),

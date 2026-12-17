@@ -151,7 +151,11 @@ jobs:
           retention-days: 7
 
   integration:
-    name: Workers and D1 integration
+    name: Workers and D1 integration (${{ matrix.shard }}/${{ strategy.job-total }})
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -164,12 +168,12 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx tsc -p tests/integration/tsconfig.json
-      - run: npm run test:integration -- --reporter=default --reporter=junit --outputFile.junit=test-results/integration.xml
+      - run: npm run test:integration -- --shard=${{ matrix.shard }}/${{ strategy.job-total }} --reporter=default --reporter=junit --outputFile.junit=test-results/integration-${{ matrix.shard }}.xml
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: ${{ !cancelled() }}
         with:
-          name: integration-test-results
-          path: test-results/integration.xml
+          name: integration-test-results-${{ matrix.shard }}
+          path: test-results/integration-${{ matrix.shard }}.xml
           retention-days: 7
 
   build-client:

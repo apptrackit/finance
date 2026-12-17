@@ -81,6 +81,8 @@ export type StoredReviewDraftProposal = {
 }
 
 export type RecurringScheduleRow = {
+  estimate_method?: string | null
+  estimate?: number
   id: string
   type: 'transaction' | 'transfer'
   frequency: 'daily' | 'weekly' | 'monthly' | 'yearly'

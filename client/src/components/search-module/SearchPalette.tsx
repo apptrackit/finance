@@ -10,7 +10,7 @@ import { matchesText, matchesTransaction, transactionCurrency } from '../../lib/
 import { Modal } from '../common/modal'
 import { Button } from '../common/button'
 
-type Schedule = { id: string; description?: string; account_id: string; to_account_id?: string; category_id?: string; amount: number; frequency: string; is_active: boolean }
+type Schedule = { id: string; description?: string; account_id: string; to_account_id?: string; category_id?: string; amount: number; estimate?: number; estimate_method?: string; frequency: string; is_active: boolean }
 type Result = { id: string; group: string; title: string; detail?: string; value?: string; icon: React.ReactNode; run: () => void; disabled?: boolean }
 type Props = {
   isOpen: boolean; onClose: () => void; finance: Pick<FinancePageContext['finance'], 'accounts' | 'categories' | 'allTransactions' | 'upcomingTransactions' | 'dataStatus' | 'handleDataChange'>; canCompose: boolean; hasUnfinishedChanges: boolean;
@@ -73,7 +73,7 @@ export function SearchPalette({ isOpen, onClose, finance, canCompose, hasUnfinis
     })))
     if (historyReady && matches.length) results.push({ id: 'all-transactions', group: 'Transactions', title: `View all matching transactions (${matches.length})`, icon: <ArrowRight />, run: viewAll })
     if (scheduleStatus.loaded && !scheduleStatus.error && showRecurring && ready('accounts') && ready('categories')) results.push(...schedules.filter(schedule => matchesTransaction(query, { ...schedule, date: '' }, accounts, categories)).map(schedule => ({
-      id: `schedule-${schedule.id}`, group: 'Recurring', title: schedule.description || 'Recurring transaction', detail: `${schedule.frequency}${schedule.is_active ? '' : ' · Paused'}`, value: amount(schedule),
+      id: `schedule-${schedule.id}`, group: 'Recurring', title: schedule.description || 'Recurring transaction', detail: `${schedule.frequency}${schedule.is_active ? '' : ' · Paused'}`, value: schedule.estimate_method ? '≈ ' + amount({ ...schedule, amount: schedule.estimate ?? schedule.amount }) : amount(schedule),
       icon: <RefreshCw />, disabled: hasUnfinishedChanges, run: () => go('/recurring', { editScheduleId: schedule.id }),
     })))
   }

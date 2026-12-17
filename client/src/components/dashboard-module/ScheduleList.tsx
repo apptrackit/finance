@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { PaymentHistory } from './PaymentHistory'
 import { ArrowDownLeft, ArrowRightLeft, ArrowUpRight, Loader2, Pause, Pencil, Play, Search, Trash2 } from 'lucide-react'
 import type { Category } from '../../hooks/useFinanceData'
 import { formatStoredCashAmount } from '../../lib/amount'
@@ -42,7 +43,8 @@ export function ScheduleInfo({ row, categories, hidden }: { row: PlannedSchedule
         <span className="block text-xs text-destructive">No received amount saved. Both accounts use the same numeric amount.</span>}
     </span>
     <span className="max-w-[46%] text-right text-[13px] font-medium tabular-nums [overflow-wrap:anywhere] sm:text-sm">
-      <span className={cn(!hidden && income && !transfer && 'text-success')}>{money(outgoing(schedule), account?.currency, hidden, true)}</span>
+      <span className={cn(!hidden && income && !transfer && 'text-success')}>{(row.payment || schedule.estimate_method) && <span title="Estimate">≈ </span>}{money(row.payment?.amount ?? outgoing(schedule), account?.currency, hidden, true)}</span>
+      {(row.payment || schedule.estimate_method) && <span className="block text-xs font-normal text-muted-foreground">{row.payment ? 'Upcoming' : 'Estimate'}</span>}
       {transfer && <span className="block text-xs font-normal text-muted-foreground">{money(incoming(schedule), destination?.currency, hidden, true)}</span>}
     </span>
   </>
@@ -70,6 +72,7 @@ export function ScheduleList({ rows, categories, hidden, disabled, busy, onEdit,
   onEdit: (schedule: RecurringSchedule) => void
   onChange: (schedule: RecurringSchedule, action: 'toggle' | 'delete') => void
 }) {
+  const [history, setHistory] = useState<PlannedSchedule>()
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('all')
   const visible = rows.filter(row => {
@@ -95,6 +98,8 @@ export function ScheduleList({ rows, categories, hidden, disabled, busy, onEdit,
       </Select>
     </div>
     {!visible.length && <p className="p-8 text-center text-sm text-muted-foreground">No schedules match these filters.</p>}
+    {history && <PaymentHistory schedule={history.schedule} currency={history.account?.currency} hidden={hidden}
+      title={titleOf(history, categories)} onClose={() => setHistory(undefined)} />}
     <ul className="divide-y">
       {visible.map(row => {
         const { schedule, status, next } = row
@@ -108,11 +113,13 @@ export function ScheduleList({ rows, categories, hidden, disabled, busy, onEdit,
           </button>
           <div className="col-start-1 row-start-2 pr-[7.5rem] text-xs leading-5 min-[900px]:pr-0 text-muted-foreground min-[900px]:col-start-2 min-[900px]:row-start-1">
             <p className={cn('font-medium text-foreground', status.startsWith('Account') && 'text-destructive')}>
-              {next ? `Next ${dayLabel(next, true)}` : status}
+              {next ? `${status === 'Active' ? 'Next' : status + ' · Queued'} ${dayLabel(next, true)}` : status}
             </p>
             {cadence(schedule)}
             {schedule.remaining_occurrences != null && ` · ${schedule.remaining_occurrences} left`}
             {schedule.end_date && ` · Until ${dayLabel(schedule.end_date, true)}`}
+            {schedule.estimate_method && <button type="button" className="block py-1 font-medium text-primary hover:underline"
+              aria-label={'Payment history for ' + title} onClick={() => setHistory(row)}>Payment history</button>}
           </div>
           <div className="col-start-1 row-start-2 flex items-center justify-end justify-self-end min-[900px]:col-start-3 min-[900px]:row-start-1">
             <Button type="button" variant="ghost" size="icon" aria-label={`${toggle} ${title}`} title={toggle}

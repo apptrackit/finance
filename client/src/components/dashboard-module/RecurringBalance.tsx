@@ -109,7 +109,7 @@ function BalanceSteps({ points, currency, active, onInspect, onDay }: {
       <path d={`${line} L ${right} ${zero} H ${left} Z`} fill={`url(#${id}-fill)`} />
       <path d={line} fill="none" stroke={`url(#${id}-color)`} strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
       {points.map(({ balance, date }, i) => i > 0 && balance !== values[i - 1] &&
-        <circle key={date} cx={x(i)} cy={y(balance)} r={3.5} fill={balance < 0 ? negative : positive} stroke="hsl(var(--card))" strokeWidth="1.5" />)}
+        <circle key={date} cx={x(i)} cy={y(balance)} r={points[i].estimated ? 4 : 3.5} fill={points[i].estimated ? 'hsl(var(--card))' : balance < 0 ? negative : positive} stroke={points[i].estimated ? (balance < 0 ? negative : positive) : 'hsl(var(--card))'} strokeWidth="1.5" />)}
       {active !== null && <>
         <line x1={x(index)} x2={x(index)} y1="0" y2={bottom} stroke="currentColor" opacity=".4" strokeDasharray="3 3" />
         <circle cx={x(index)} cy={y(shown.balance)} r="5" fill="hsl(var(--card))" stroke={shown.balance < 0 ? negative : positive} strokeWidth="3" />
@@ -138,7 +138,7 @@ export function RecurringBalance({ balances, selected, hidden, active, onAccount
         <p className="mt-0.5 text-[26px] font-semibold tracking-tight tabular-nums [overflow-wrap:anywhere] sm:text-3xl">
           {money(current.balance, undefined, hidden)} <span className="text-sm font-medium tracking-normal text-muted-foreground">{account.currency}</span>
         </p>
-        <p className="mt-1 text-xs text-muted-foreground">Starting balance {format(opening)}</p>
+        <p className="mt-1 text-xs text-muted-foreground">Starting balance {format(opening)}{selected.estimates ? ` · ${selected.estimates} estimated` : null}</p>
       </div>
       <div className="min-w-0 max-w-full sm:max-w-[48%]">
         <Select aria-label="Chart account" value={account.id} className="h-9 w-full max-w-48 truncate bg-secondary/60 text-[13px] font-medium"

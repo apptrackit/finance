@@ -15,6 +15,7 @@ import { Input } from '../common/input'
 import { Label } from '../common/label'
 import { Modal } from '../common/modal'
 import { Select } from '../common/select'
+import { LinkPayments, type Payment } from './PaymentHistory'
 import type { PlannerAccount, RecurringSchedule } from './recurring-plan'
 
 type Props = {
@@ -87,6 +88,15 @@ export function ScheduleEditor({ schedule, accounts, categories, onClose, onSave
   const { privacyMode } = usePrivacy()
   useUnsavedChanges(true)
   const [saving, setSaving] = useState(false)
+  const [method, setMethod] = useState<RecurringSchedule['estimate_method']>(schedule?.estimate_method)
+  const [linked, setLinked] = useState<Payment[]>([])
+  const [linking, setLinking] = useState(false)
+  const recent = [...linked].sort((a,b) => b.date.localeCompare(a.date) || (b.sequence ?? 0) - (a.sequence ?? 0)).slice(0,6)
+  const sorted = recent.map(row => Math.abs(row.amount)).sort((a,b) => a - b)
+  const middle = Math.floor(sorted.length / 2)
+  const suggestion = !method || method === 'fixed' || !recent.length ? null : method === 'last'
+    ? Math.abs(recent[0].amount)
+    : sorted.length % 2 ? sorted[middle] : Number(((sorted[middle] + sorted[middle - 1]) / 2).toPrecision(15))
   const subscription = categories.find(category => category.type === 'expense' && category.name.toLowerCase() === 'subscription')
   const [kind, setKind] = useState<Kind>(schedule?.type === 'transfer' ? 'transfer' : schedule && schedule.amount > 0 ? 'income' : 'expense')
   // Older saves could leave both limits in place. The scheduler respects the first one reached.
@@ -145,6 +155,7 @@ export function ScheduleEditor({ schedule, accounts, categories, onClose, onSave
   const changeKind = (next: Kind) => {
     if (kind === next) return
     setKind(next)
+    setLinked([])
     if (next !== 'transfer' && !categories.some(category => category.id === draft.category && category.type === next)) {
       update({ category: next === 'expense' ? subscription?.id ?? '' : '' })
     }
@@ -158,7 +169,7 @@ export function ScheduleEditor({ schedule, accounts, categories, onClose, onSave
       return invalid(transfer ? 'Choose two different cash accounts.' : 'Choose a cash account.')
     }
     if (!transfer && !categoryOptions.some(category => category.id === draft.category)) return invalid('Choose a category.')
-    const amount = parseAmount(draft.amount)
+    const amount = draft.amount.trim() || transfer ? parseAmount(draft.amount) : suggestion
     if (amount === null || amount <= 0) return invalid('Enter an amount greater than zero.')
     const received = parseAmount(draft.received)
     if (transfer && (crossCurrency || draft.received.trim()) && (received === null || received <= 0)) {
@@ -170,6 +181,8 @@ export function ScheduleEditor({ schedule, accounts, categories, onClose, onSave
     const empty = schedule ? null : undefined
     const body = {
       type: schedule ? undefined : transfer ? 'transfer' : 'transaction',
+      estimate_method: transfer ? undefined : method || (schedule?.estimate_method ? null : undefined),
+      history_ids: !transfer && method && linked.length ? linked.map(row => row.id) : undefined,
       account_id: source.id,
       amount: kind === 'expense' ? -amount : amount,
       ...(transfer ? { to_account_id: draft.destination, amount_to: received ?? empty } : { category_id: draft.category }),
@@ -206,7 +219,7 @@ export function ScheduleEditor({ schedule, accounts, categories, onClose, onSave
         <fieldset disabled={saving} className="min-w-0 space-y-3">
           <div role="group" aria-label="Schedule type" className="grid grid-cols-3 gap-1 rounded-xl border border-border bg-background p-1">
             {kinds.map(({ value, label, icon: Icon }) => <button key={value} type="button" aria-pressed={kind === value}
-              disabled={!!schedule && (schedule.type === 'transfer') !== (value === 'transfer')}
+              disabled={schedule?.estimate_method ? value !== kind : !!schedule && (schedule.type === 'transfer') !== (value === 'transfer')}
               onClick={() => changeKind(value)}
               className={cn('flex h-10 items-center justify-center gap-1.5 rounded-lg text-[13px] font-medium transition-colors disabled:opacity-40',
                 kind === value ? 'bg-secondary text-foreground' : 'text-muted-foreground enabled:hover:text-foreground')}>
@@ -217,7 +230,8 @@ export function ScheduleEditor({ schedule, accounts, categories, onClose, onSave
           <div className="grid gap-3 sm:grid-cols-2">
             <div className={field}>
               <Label htmlFor="schedule-account">{transfer ? 'From Account' : 'Account'}</Label>
-              <Select id="schedule-account" required className={control} value={draft.account} onChange={event => {
+              <Select id="schedule-account" disabled={!!schedule?.estimate_method} required className={control} value={draft.account} onChange={event => {
+                setLinked([])
                 const account = event.target.value
                 const currency = cash.find(item => item.id === account)?.currency
                 update({
@@ -248,9 +262,38 @@ export function ScheduleEditor({ schedule, accounts, categories, onClose, onSave
           {missingAccount ? <p role="status" className="text-sm text-muted-foreground">{transfer ? 'A transfer needs two cash accounts.' : 'Add a cash account to schedule a transaction.'}</p>
             : missingCategory ? <p role="status" className="text-sm text-muted-foreground">Add an {kind} category in Settings first.</p>
             : (source?.is_locked || destination?.is_locked) && <p role="status" className="text-sm text-muted-foreground">Runs are skipped while an account is locked.</p>}
+          {!transfer && <div className="space-y-2 rounded-xl border p-3 text-sm">
+            <label className="flex cursor-pointer items-center justify-between gap-3 font-medium">
+              Confirm each payment
+              <input type="checkbox" role="switch" checked={!!method} className="relative h-6 w-10 shrink-0 cursor-pointer appearance-none rounded-full border bg-muted after:absolute after:top-0.5 after:left-0.5 after:size-[18px] after:rounded-full after:bg-muted-foreground after:transition-transform checked:bg-primary checked:after:translate-x-4 checked:after:bg-primary-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                onChange={event => setMethod(event.target.checked ? schedule?.estimate_method || 'median' : null)} />
+            </label>
+            <p className="text-xs leading-5 text-muted-foreground">{method
+              ? 'Review the actual amount on Dashboard when due. Your balance only changes after confirmation.'
+              : 'Automatically post the amount on each scheduled date.'}</p>
+            {schedule?.estimate_method && <p className="text-xs text-muted-foreground">Changes apply after queued payments. Edit those separately on Dashboard.</p>}
+            {method && <>
+              <Label htmlFor="estimate-method">Estimate from</Label>
+              <Select id="estimate-method" className={control} value={method} onChange={event => setMethod(event.target.value as typeof method)}>
+                <option value="median">Median of last 6 payments</option>
+                <option value="last">Last payment</option>
+                <option value="fixed">Fixed estimate</option>
+              </Select>
+              {!schedule && source && !source.is_locked && <>
+                <button type="button" aria-expanded={linking} onClick={() => setLinking(!linking)}
+                  className="py-1 font-medium text-primary">{linking ? 'Hide past payments' : 'Link past payments'}{linked.length > 0 && ' · ' + linked.length + ' selected'}</button>
+                {linking && <LinkPayments account={source.id} direction={kind} selected={linked}
+                  onChange={setLinked} hidden={privacyMode === 'hidden'} />}
+                {suggestion !== null && <p className="flex items-center justify-between border-t pt-2">
+                  <span className="text-muted-foreground">Next estimate</span>
+                  <strong className="tabular-nums">≈ {privacyMode === 'hidden' ? '••••••' : formatAmount(suggestion)} {source.currency}</strong>
+                </p>}
+              </>}
+            </>}
+          </div>}
           <div className={cn('grid gap-3', transfer && 'sm:grid-cols-2')}>
-            <AmountField id="schedule-amount" label={transfer ? 'Amount to Send' : 'Amount'} value={draft.amount}
-              currency={source?.currency} required placeholder="0" onChange={amount => update({ amount })} />
+            <AmountField id="schedule-amount" label={transfer ? 'Amount to Send' : method === 'fixed' ? 'Fixed estimate' : method ? suggestion !== null ? 'Fallback estimate (optional)' : 'Estimate without history' : 'Amount'} value={draft.amount}
+              currency={source?.currency} required={transfer || suggestion === null} placeholder={!transfer && suggestion !== null && privacyMode !== 'hidden' ? formatAmount(suggestion) : '0'} onChange={amount => update({ amount })} />
             {transfer && <AmountField id="schedule-received" label={crossCurrency ? 'Amount to Receive' : 'Amount to Receive (optional)'}
               value={draft.received} currency={destination?.currency} required={crossCurrency}
               placeholder={crossCurrency ? '0' : 'Same as sent'} onChange={received => update({ received })} />}

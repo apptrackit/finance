@@ -147,3 +147,20 @@ describe('recurring calendar', () => {
     expect(balances).toEqual({ cash: [940, 840], reserve: [250, 350] })
   })
 })
+
+it('counts a moved pending estimate once, then plans the remaining runs from confirmed history', () => {
+  const schedule = monthly('bill', 18, -50, {
+    estimate_method: 'median', estimate: -90, last_processed_date: '2026-12-18', remaining_occurrences: 1,
+  })
+  const payment = {
+    id: 'queued', account_id: 'cash', schedule_id: 'bill', occurrence_date: '2026-12-18',
+    status: 'pending' as const, pending_kind: 'upcoming' as const, date: '2026-12-20', amount: -95,
+  }
+  const plan = recurringPlan([schedule], [cash], today, null, [payment, { ...payment, id: 'draft', pending_kind: 'mcp_review' }])
+  expect(plan.rows[0].next).toBe(payment.date)
+  expect(plan.balances[0]).toMatchObject({ payments: 1, estimates: 1, lowest: { balance: 905, date: payment.date } })
+  expect(plan.totals.get('HUF')?.expenses).toBe(-95)
+  const january = recurringPlan([schedule], [cash], today, 1, [payment])
+  expect(january.balances[0]).toMatchObject({ opening: 905, lowest: { balance: 815, date: '2027-01-18' } })
+  expect(recurringPlan([{ ...schedule, is_active: false }], [cash], today, null, [payment]).balances[0].payments).toBe(1)
+})

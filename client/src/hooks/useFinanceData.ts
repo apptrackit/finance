@@ -37,6 +37,9 @@ export type Transaction = TradeFacts & {
   linked_transaction_id?: string
   exclude_from_estimate?: boolean
   status?: 'posted' | 'pending' | 'cancelled'
+  schedule_id?: string | null
+  occurrence_date?: string | null
+  estimated_amount?: number | null
   pending_kind?: PendingKind | null
   review_source?: ReviewSource | null
   review_batch_id?: string | null

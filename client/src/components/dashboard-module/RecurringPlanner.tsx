@@ -126,13 +126,14 @@ function DayDetails({ plan, index, onClose, onDay, categories, hidden, disabled,
         onClick={() => onDay(plan.calendar[index + 1].date)}><ChevronRight className="size-4" /></Button>
     </div>
     <div className="divide-y">
-      {events.map(row => <button key={row.schedule.id} type="button" disabled={disabled}
+      {events.map(row => <button key={row.payment?.id ?? row.schedule.id} type="button" disabled={disabled}
         onClick={() => onEdit(row.schedule)} aria-label={`Edit ${titleOf(row, categories)}`}
         className="flex w-full items-center gap-3 py-3 hover:text-primary">
         <ScheduleInfo row={row} categories={categories} hidden={hidden} />
         <Pencil className="size-4 shrink-0 text-muted-foreground" />
       </button>)}
     </div>
+    {events.some(row => row.payment) && <p className="text-xs text-muted-foreground">Edit the rule here. Change or skip an individual payment on Dashboard.</p>}
     {!!plan.balances.length && <div className="mt-3 space-y-3 rounded-xl bg-background p-4">
       <h3 className="text-xs font-medium text-muted-foreground">Opening → Closing balance</h3>
       {plan.balances.map(({ account, points, opening }) => {
@@ -171,7 +172,7 @@ const Agenda = memo(function Agenda({ calendar, categories, hidden, onDay }: Pic
               <span className="block text-xs text-muted-foreground">{weekLabel.format(utcDate(date))}</span>
             </span>
             <span className="min-w-0 flex-1 space-y-3">
-              {events.map(row => <span key={row.schedule.id} className="flex items-center gap-2 @md:gap-3">
+              {events.map(row => <span key={row.payment?.id ?? row.schedule.id} className="flex items-center gap-2 @md:gap-3">
                 <ScheduleInfo row={row} categories={categories} hidden={hidden} />
               </span>)}
             </span>
@@ -259,6 +260,7 @@ export function RecurringPlanner({ plan, firstRun, month, onMonth, onManage, ...
   const index = plan.calendar.findIndex(day => day.date === date)
   const active = !hidden && inspected != null && plan.calendar[inspected] ? inspected : null
   return <>
+    {plan.awaiting > 0 && <p className="text-sm text-muted-foreground">{plan.awaiting} awaiting confirmation on Dashboard · Excluded from future balances</p>}
     <div className="grid grid-cols-1 gap-4 sm:gap-5 min-[860px]:grid-cols-[minmax(0,1.8fr)_minmax(315px,1fr)]">
       {selected ? <RecurringBalance balances={plan.balances} selected={selected} hidden={hidden} active={active}
         onAccount={setAccountId} onInspect={setInspected} onDay={setDate} /> :

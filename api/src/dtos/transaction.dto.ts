@@ -39,6 +39,9 @@ export interface TransactionResponseDto {
   price?: number
   linked_transaction_id?: string
   exclude_from_estimate?: boolean
+  schedule_id?: string | null
+  occurrence_date?: string | null
+  estimated_amount?: number | null
   is_recurring?: boolean
   status: TransactionStatus
   pending_kind: TransactionPendingKind

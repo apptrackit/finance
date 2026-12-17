@@ -52,9 +52,9 @@ function RecurringPage() {
   const request = state as { addSchedule?: boolean; editScheduleId?: string } | null
   const { finance } = useOutletContext<FinancePageContext>()
   const refreshAfter = useRecurringRefresh(finance)
-  const datasets = [{ label: 'Accounts', status: finance.dataStatus.accounts }, { label: 'Categories', status: finance.dataStatus.categories }]
+  const datasets = [{ label: 'Accounts', status: finance.dataStatus.accounts }, { label: 'Categories', status: finance.dataStatus.categories }, { label: 'Upcoming', status: finance.dataStatus.upcoming }]
   return <FinanceDataBoundary label="Recurring transactions" datasets={datasets}>
-    <RecurringTransactions accounts={finance.accounts} categories={finance.categories} refreshAfter={refreshAfter}
+    <RecurringTransactions upcoming={finance.upcomingTransactions} onChanged={finance.handleDataChange} accounts={finance.accounts} categories={finance.categories} refreshAfter={refreshAfter}
       addRequest={request?.addSchedule} editScheduleId={request?.editScheduleId} requestKey={key}
       dataLoading={!finance.dataStatus.accounts.loaded && finance.dataStatus.accounts.loading} />
   </FinanceDataBoundary>

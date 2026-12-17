@@ -1,5 +1,5 @@
 import { addUtcDays, isoDate, recurringDates, utcDate, type Recurrence } from '../../../../shared/recurring-dates'
-import type { Account } from '../../hooks/useFinanceData'
+import type { Account, Transaction } from '../../hooks/useFinanceData'
 import { sumAmounts } from '../../lib/amount'
 
 export type PlannerAccount = Pick<Account, 'id' | 'name' | 'balance' | 'currency' | 'type' | 'is_locked' | 'archived_at'>
@@ -10,6 +10,8 @@ export type RecurringSchedule = Recurrence & {
   to_account_id?: string | null
   category_id?: string | null
   amount: number
+  estimate_method?: 'median' | 'last' | 'fixed' | null
+  estimate?: number
   amount_to?: number | null
   description?: string | null
   is_active: boolean | number
@@ -21,6 +23,7 @@ export type PlannedSchedule = {
   destination?: PlannerAccount
   status: 'Active' | 'Paused' | 'Ended' | 'Account locked' | 'Account unavailable'
   next?: string
+  payment?: Transaction
 }
 
 export type PlanDay = {
@@ -28,7 +31,7 @@ export type PlanDay = {
   events: PlannedSchedule[]
 }
 
-export type BalancePoint = { date: string; balance: number }
+export type BalancePoint = { date: string; balance: number; estimated?: boolean }
 
 export type AccountPlan = {
   account: PlannerAccount
@@ -37,6 +40,7 @@ export type AccountPlan = {
   lowest: BalancePoint
   firstNegative?: BalancePoint
   payments: number
+  estimates?: number
 }
 
 // The default is exactly 30 UTC dates. A calendar month never includes
@@ -49,7 +53,7 @@ export function planRange(firstRun: string, month: number | null) {
 }
 
 export function outgoing(schedule: RecurringSchedule) {
-  return schedule.type === 'transfer' ? -Math.abs(schedule.amount) : schedule.amount
+  return schedule.type === 'transfer' ? -Math.abs(schedule.amount) : schedule.estimate ?? schedule.amount
 }
 
 export function incoming(schedule: RecurringSchedule) {
@@ -64,7 +68,7 @@ function scheduleStatus(schedule: RecurringSchedule, account?: PlannerAccount, d
   return 'Active'
 }
 
-export function recurringPlan(schedules: RecurringSchedule[], accounts: PlannerAccount[], firstRun: string, month: number | null) {
+export function recurringPlan(schedules: RecurringSchedule[], accounts: PlannerAccount[], firstRun: string, month: number | null, upcoming: Transaction[] = []) {
   const { start, end } = planRange(firstRun, month)
   const cash = accounts.filter(account => account.type === 'cash' && account.archived_at == null)
   const byId = new Map(cash.map(account => [account.id, account]))
@@ -103,12 +107,36 @@ export function recurringPlan(schedules: RecurringSchedule[], accounts: PlannerA
       if (destination) continue
       const total = totals.get(account.currency) ?? { income: 0, expenses: 0 }
       const key = schedule.amount < 0 ? 'expenses' : 'income'
-      total[key] = sumAmounts([total[key], schedule.amount])
+      total[key] = sumAmounts([total[key], outgoing(schedule)])
       totals.set(account.currency, total)
     }
     return row
   })
 
+  // Generated items have consumed their original slot. Use their editable
+  // date and native amount even when the parent rule has since been paused.
+  const bySchedule = new Map(rows.map(row => [row.schedule.id, row]))
+  let awaiting = 0
+  for (const payment of upcoming) {
+    if (!payment.schedule_id || !payment.occurrence_date || payment.pending_kind !== 'upcoming' || payment.status !== 'pending') continue
+    const row = bySchedule.get(payment.schedule_id)
+    if (!row?.account || row.account.is_locked) continue
+    const { date, amount } = payment
+    if (date < firstRun) {
+      awaiting++
+      continue
+    }
+    if (!row.next || date < row.next) row.next = date
+    if (date > end) continue
+    record(payment.account_id, date, amount)
+    if (date < start) continue
+    days.get(date)!.events.push({ ...row, payment })
+    const currency = row.account.currency
+    const total = totals.get(currency) ?? { income: 0, expenses: 0 }
+    const key = amount < 0 ? 'expenses' : 'income'
+    total[key] = sumAmounts([total[key], amount])
+    totals.set(currency, total)
+  }
   const calendar = [...days.values()]
   const balances = cash.flatMap((account): AccountPlan[] => {
     const ledger = deltas.get(account.id)
@@ -117,18 +145,21 @@ export function recurringPlan(schedules: RecurringSchedule[], accounts: PlannerA
     const opening = sumAmounts([account.balance, ...before])
     let balance = opening
     let payments = 0
-    const points = calendar.map(({ date }) => {
+    let estimates = 0
+    const points = calendar.map(({ date, events }) => {
+      const count = events.filter(row => row.account?.id === account.id && (row.payment || row.schedule.estimate_method)).length
+      estimates += count
       const amounts = ledger.get(date) ?? []
       payments += amounts.length
       if (amounts.length) balance = sumAmounts([balance, ...amounts])
-      return { date, balance }
+      return { date, balance, ...(count && { estimated: true }) }
     })
     if (!payments) return []
     const lowest = points.reduce((low, point) => point.balance < low.balance ? point : low)
-    return [{ account, opening, points, lowest, firstNegative: points.find(point => point.balance < 0), payments }]
+    return [{ account, opening, points, lowest, firstNegative: points.find(point => point.balance < 0), payments, ...(estimates && { estimates }) }]
   })
 
-  return { start, end, rows, calendar, balances, totals }
+  return { start, end, rows, calendar, balances, totals, awaiting }
 }
 
 export type RecurringPlan = ReturnType<typeof recurringPlan>

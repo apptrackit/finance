@@ -101,7 +101,8 @@ export class TransactionController {
   async confirm(c: Context<{ Bindings: Bindings }>) {
     try {
       const id = c.req.param('id')
-      const transaction = await this.transactionService.confirmTransaction(id, this.getClientDate(c))
+      const transaction = await this.transactionService.confirmTransaction(id, this.getClientDate(c),
+        c.get('validatedBody') as {amount:number, expected_updated_at:number} | undefined)
       if (!transaction.auditRecorded && !transaction.linked_transaction_id) await new AuditRepository(c.env.DB).log('UPDATE', 'transaction', id, { status: 'posted' })
       return c.json(TransactionMapper.toResponseDto(transaction))
     } catch (error: any) {

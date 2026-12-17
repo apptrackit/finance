@@ -36,7 +36,7 @@ function fakeDb() {
         async all<T>() {
           if (sql.includes('FROM accounts')) return { results: (sql.includes("WHERE a.type='investment'")?accounts.filter(a=>a.type==='investment'&&a.archived_at==null):accounts) as T[] }
           if (sql.includes('FROM categories')) return { results: categories as T[] }
-          if (sql.includes('FROM recurring_schedules')) return { results: schedules as T[] }
+          if (sql.includes('FROM recurring_estimates')) return { results: schedules as T[] }
           if (sql.includes('FROM investment_transactions it')) {
             const limit = Number(bindings.at(-2)); const offset = Number(bindings.at(-1))
             const rows = investmentTransactions.slice(offset, offset + limit).map(row => {
@@ -60,6 +60,7 @@ function fakeDb() {
             const [start, end] = bindings as string[]
             return { results: transactions.filter(row => row.status === 'posted' && row.date >= start && row.date <= end) as T[] }
           }
+          if (sql.includes('t.occurrence_date IS NOT NULL')) return { results: [] as T[] }
           if (sql.includes("status = 'pending'")) {
             const [start, end] = bindings as string[]
             return { results: transactions.filter(row => row.status === 'pending' && (!sql.includes("pending_kind = 'upcoming'") || (row.pending_kind || 'upcoming') === 'upcoming') && row.date >= start && (!end || row.date <= end)) as T[] }

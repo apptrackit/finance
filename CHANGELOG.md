@@ -6,6 +6,8 @@ Intermediate package/UI version bumps are grouped under the next published GitHu
 
 ## Unreleased
 
+- Plan variable bills and paychecks, link previous payments, and confirm the actual amount in Dashboard. Payment history compares estimates with posted amounts. Apply migration `022-recurring-confirmation.sql` before updating the API and MCP Workers. [#219](https://github.com/apptrackit/finance/issues/219)
+
 ## v4.3 — 2026-12-05
 
 [GitHub release](https://github.com/apptrackit/finance/releases/tag/v4.3) · [Compare v4.2…v4.3](https://github.com/apptrackit/finance/compare/v4.2...v4.3)

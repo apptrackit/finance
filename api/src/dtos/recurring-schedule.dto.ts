@@ -1,5 +1,7 @@
 export interface CreateRecurringScheduleDto {
+  history_ids?: string[]
   type: 'transaction' | 'transfer'
+  estimate_method?: 'median' | 'last' | 'fixed' | null
   frequency: 'daily' | 'weekly' | 'monthly' | 'yearly'
   day_of_week?: number // 0-6 for weekly (0 = Sunday)
   day_of_month?: number // 1-31 for monthly and yearly
@@ -16,6 +18,7 @@ export interface CreateRecurringScheduleDto {
 
 export interface UpdateRecurringScheduleDto {
   type?: 'transaction' | 'transfer'
+  estimate_method?: 'median' | 'last' | 'fixed' | null
   frequency?: 'daily' | 'weekly' | 'monthly' | 'yearly'
   day_of_week?: number
   day_of_month?: number
@@ -32,8 +35,10 @@ export interface UpdateRecurringScheduleDto {
 }
 
 export interface RecurringScheduleResponseDto {
+  estimate?: number
   id: string
   type: 'transaction' | 'transfer'
+  estimate_method?: 'median' | 'last' | 'fixed' | null
   frequency: 'daily' | 'weekly' | 'monthly' | 'yearly'
   day_of_week?: number
   day_of_month?: number

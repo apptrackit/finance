@@ -42,6 +42,8 @@ type Transaction = TradeFacts & {
   linked_transaction_id?: string
   exclude_from_estimate?: boolean
   status?: 'posted' | 'pending' | 'cancelled'
+  occurrence_date?: string | null
+  estimated_amount?: number | null
   pending_kind?: PendingKind | null
   review_batch_id?: string | null
   review_flags?: unknown
@@ -1032,6 +1034,15 @@ export function TransactionList({
     return next
   })
 
+  const [actualDrafts, setActualDrafts] = useState<Record<string, string>>({})
+  const draftKey = (tx: Transaction) => tx.id + '/' + tx.updated_at
+  const draftOf = (tx: Transaction) => actualDrafts[draftKey(tx)] ?? formatAmount(Math.abs(tx.amount))
+  const actualOf = (tx: Transaction) => {
+    if (!tx.occurrence_date) return tx.amount
+    const amount = parseAmount(draftOf(tx))
+    return amount && amount > 0 ? Math.sign(tx.amount) * amount : null
+  }
+
   const handleConfirmUpcoming = async (tx: Transaction) => {
     if (pendingActionId) return
 
@@ -1039,8 +1050,16 @@ export function TransactionList({
     setPendingActionId(tx.id)
     try {
       // A split is confirmed as a whole: every line posts and its total reaches the balance once.
-      const res = await apiFetch(tx.split_id ? `${API_BASE_URL}/transactions/splits/${tx.split_id}/confirm` : `${API_BASE_URL}/transactions/${tx.id}/confirm`, {
-        method: 'POST'
+      const endpoint = tx.split_id ? 'splits/' + tx.split_id : tx.id
+      const amount = actualOf(tx)
+      if (amount === null) throw new Error('Enter the actual amount.')
+      const action = tx.occurrence_date ? 'confirm-amount' : 'confirm'
+      const res = await apiFetch(`${API_BASE_URL}/transactions/${endpoint}/${action}`, {
+        method: 'POST',
+        ...(tx.occurrence_date && {
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ amount, expected_updated_at: tx.updated_at }),
+        }),
       })
 
       if (!res.ok) {
@@ -1072,15 +1091,15 @@ export function TransactionList({
     const isMcpReview = isMcpReviewTransaction(tx)
 
     const confirmed = await confirm({
-      title: 'Decline Transaction',
-      message: tx.split_id
+      title: tx.occurrence_date ? 'Skip this payment?' : 'Decline Transaction',
+      message: tx.occurrence_date ? 'Only this occurrence will be skipped. Your balance and future dates will stay the same.' : tx.split_id
         ? `Decline this split and all ${splitLinesOf(tx).length} of its lines? Your balance will not change.`
         : tx.linked_transaction_id
         ? 'Decline both sides of this transfer review draft? Neither balance will change.'
         : isMcpReview
         ? 'Decline this MCP draft? It will not affect your balance.'
         : 'Decline this upcoming transaction? It will not affect your balance.',
-      confirmText: 'Decline',
+      confirmText: tx.occurrence_date ? 'Skip' : 'Decline',
       cancelText: 'Cancel'
     })
 
@@ -1101,7 +1120,7 @@ export function TransactionList({
       onTransactionAdded()
       showAlert({
         type: 'success',
-        message: tx.split_id ? 'Split review draft declined' : tx.linked_transaction_id ? 'Transfer review pair declined' : isMcpReview ? 'MCP draft declined' : 'Upcoming transaction declined'
+        message: tx.occurrence_date ? 'Payment skipped' : tx.split_id ? 'Split review draft declined' : tx.linked_transaction_id ? 'Transfer review pair declined' : isMcpReview ? 'MCP draft declined' : 'Upcoming transaction declined'
       })
     } catch (error) {
       console.error('Failed to decline upcoming transaction')
@@ -1412,7 +1431,8 @@ export function TransactionList({
         || linked.linked_transaction_id !== tx.id || !canPreviewConfirmation(linked)) continue
       confirmationLegs.set(linked.id, linked)
     }
-    confirmationLegs.set(tx.id, tx)
+    const amount = actualOf(tx)
+    if (amount !== null) confirmationLegs.set(tx.id, { ...tx, amount })
   }
   const confirmationDeltas = new Map<string, number[]>()
   for (const tx of confirmationLegs.values()) {
@@ -1439,17 +1459,20 @@ export function TransactionList({
     const daysLate = differenceInCalendarDays(parseISO(today), parseISO(tx.date))
     const dateLabel = format(parseISO(tx.date), 'MMM d, yyyy')
     const statusLabel = ready ? daysLate > 0 ? `${daysLate} day${daysLate === 1 ? '' : 's'} late` : 'Due today' : `Expected ${dateLabel}`
-    const actionName = linked ? 'transfer review draft' : group ? isReview ? 'split review draft' : 'split' : isReview ? 'MCP draft' : 'transaction'
+    const recurring = !!tx.occurrence_date
+    const editable = recurring && ready && !locked && privacyMode !== 'hidden'
+    const actionName = recurring ? 'recurring payment' : linked ? 'transfer review draft' : group ? isReview ? 'split review draft' : 'split' : isReview ? 'MCP draft' : 'transaction'
     const busy = pendingActionId === tx.id
     return <div key={tx.id} className={cn(
       'grid items-center gap-2 border-t border-border px-3 py-3 sm:flex sm:flex-wrap sm:gap-3 sm:px-4',
       isReview ? 'grid-cols-[minmax(6rem,1fr)_auto_auto] bg-violet-50/80 dark:bg-violet-400/8' : 'grid-cols-[minmax(0,1fr)_auto_auto]',
+      editable && 'max-sm:grid-cols-[minmax(0,1fr)_auto]',
       isReview && (detailsOpen ? 'max-sm:grid-cols-[minmax(0,1fr)_auto]' : 'max-[375px]:grid-cols-[minmax(0,1fr)_auto]'),
     )}>
       <div aria-hidden="true" className={cn('hidden h-9 w-9 shrink-0 items-center justify-center rounded-[10px] sm:flex', tx.linked_transaction_id || group ? 'bg-primary/10 text-primary' : 'bg-secondary')}>
         {tx.linked_transaction_id ? <ArrowRightLeft className="h-4 w-4" /> : group ? <Split className="h-4 w-4" /> : getCategoryIcon(tx.category_id)}
       </div>
-      <div className={cn('min-w-0 flex-1', isReview && !detailsOpen && 'max-[375px]:col-span-full')}>
+      <div className={cn('min-w-0 flex-1', editable && 'max-sm:col-span-full', isReview && !detailsOpen && 'max-[375px]:col-span-full')}>
         <p className="flex items-center gap-2 text-sm font-medium"><button type="button" disabled={locked} aria-expanded={detailsOpen} aria-label={`More actions for ${tx.description || (group ? 'split' : getCategoryName(tx.category_id))}`} onClick={() => setPendingDetails(detailsOpen ? null : tx.id)} className="flex min-w-0 items-center gap-1 text-left"><span className="truncate">{tx.description || (linked ? 'Transfer' : group ? 'Split' : getCategoryName(tx.category_id))}</span><MoreHorizontal className="h-3 w-3 shrink-0 text-muted-foreground sm:hidden" /></button>{renderRecentBadge(tx)}</p>
         <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
           {isReview && <span className="shrink-0 whitespace-nowrap rounded-md bg-violet-200/70 px-1.5 py-0.5 font-semibold text-violet-800 dark:bg-violet-400/20 dark:text-violet-200">MCP draft</span>}
@@ -1458,6 +1481,7 @@ export function TransactionList({
             {linked ? `${getAccountName(outgoing.account_id)} → ${getAccountName(incoming!.account_id)}` : group ? `Split · ${group.length} lines · ${getAccountName(tx.account_id)}` : `${getCategoryName(tx.category_id)} · ${getAccountName(tx.account_id)}`} · {dateLabel}
           </p>
         </div>
+        {recurring && <p className="mt-1 text-xs text-muted-foreground">Recurring{ready ? <> · Estimate {nativeAmount(tx.estimated_amount ?? tx.amount, tx.account_id, false)}</> : ' estimate'}{ready && privacyMode === 'hidden' && ' · Show amounts to confirm'}</p>}
         {isReview && !ready && <p className="mt-1 text-xs text-muted-foreground">Confirm on {dateLabel}</p>}
         {hasPossibleDuplicateFlag(tx.review_flags) && <span className="mt-1 inline-flex items-center gap-1 text-xs text-amber-700 dark:text-amber-300"><AlertCircle className="h-3 w-3" />Possible duplicate</span>}
       </div>
@@ -1465,16 +1489,23 @@ export function TransactionList({
         'flex max-w-full items-center gap-1 text-right text-sm font-semibold tabular-nums',
         isReview && !detailsOpen && 'max-[375px]:justify-self-end',
       )}><div>
-        {linked ? <><div><span className="sr-only">Sent </span>{nativeAmount(outgoing.amount, outgoing.account_id, false)}</div><div className="text-xs font-medium text-muted-foreground"><span className="sr-only">Received </span>→ {nativeAmount(incoming!.amount, incoming!.account_id, false)}</div></> : <span className={tx.amount > 0 ? 'text-success' : 'text-foreground'}>{nativeAmount(tx.amount, tx.account_id)}</span>}
+        {editable ? <label className="flex items-center gap-2 text-xs font-medium text-muted-foreground sm:flex-col sm:items-end sm:gap-0.5">
+          <span>Actual · {accounts.find(a => a.id === tx.account_id)?.currency}</span>
+          <AmountInput className="h-10 w-28 min-w-0 text-right text-base text-foreground sm:w-36" value={draftOf(tx)}
+            aria-label={'Actual amount for ' + (tx.description || 'recurring payment')}
+            aria-invalid={actualOf(tx) === null} disabled={busy}
+            onFocus={event => event.currentTarget.select()}
+            onValueChange={value => setActualDrafts(prev => ({ ...prev, [draftKey(tx)]: value }))} />
+        </label> : linked ? <><div><span className="sr-only">Sent </span>{nativeAmount(outgoing.amount, outgoing.account_id, false)}</div><div className="text-xs font-medium text-muted-foreground"><span className="sr-only">Received </span>→ {nativeAmount(incoming!.amount, incoming!.account_id, false)}</div></> : <span className={tx.amount > 0 ? 'text-success' : 'text-foreground'}>{nativeAmount(tx.amount, tx.account_id)}</span>}
       </div>{renderSplitChevron(group ? tx.id : null)}</div>
       {!locked && <div className={cn(
         'ml-auto flex items-center gap-1 sm:ml-0',
-        isReview && detailsOpen && 'max-sm:col-span-full',
+        (isReview || editable) && detailsOpen && 'max-sm:col-span-full',
       )}>
         {(!tx.linked_transaction_id || isReview) && <Button size="icon" variant="ghost" className={cn("h-11 w-11 sm:h-9 sm:w-9", !detailsOpen && "hidden sm:inline-flex")} disabled={pendingActionId !== null} aria-label={linked ? 'Edit transfer review draft' : group ? `Edit ${actionName}` : isReview ? 'Edit MCP draft' : 'Edit upcoming transaction'} onClick={() => handleEdit(outgoing)}><Pencil className="h-3.5 w-3.5" /></Button>}
-        {ready && (!tx.linked_transaction_id || isReview) && <Button size="sm" variant="ghost" className="h-11 w-11 bg-success/10 p-0 text-success sm:h-9 sm:w-auto sm:px-3" disabled={pendingActionId !== null} aria-label={`Confirm ${actionName}`} onClick={() => handleConfirmUpcoming(outgoing)}>{busy ? <Loader2 className="h-4 w-4 animate-spin sm:mr-1" /> : <Check className="h-4 w-4 sm:mr-1" />}<span className="sr-only sm:not-sr-only">Confirm</span></Button>}
+        {ready && (!tx.linked_transaction_id || isReview) && <Button size="sm" variant="ghost" className="h-11 w-11 bg-success/10 p-0 text-success sm:h-9 sm:w-auto sm:px-3" disabled={pendingActionId !== null || actualOf(tx) === null || (recurring && privacyMode === 'hidden')} title={recurring && privacyMode === 'hidden' ? 'Show amounts to confirm' : undefined} aria-label={`Confirm ${actionName}`} onClick={() => handleConfirmUpcoming(outgoing)}>{busy ? <Loader2 className="h-4 w-4 animate-spin sm:mr-1" /> : <Check className="h-4 w-4 sm:mr-1" />}<span className="sr-only sm:not-sr-only">Confirm</span></Button>}
         {!ready && isReview && (!tx.linked_transaction_id || isReview) && <Button size="sm" variant="ghost" className="h-11 w-11 p-0 sm:h-9 sm:w-auto sm:px-3" disabled title={`Can be confirmed on ${dateLabel}`} aria-label={`Confirm ${actionName} available on ${dateLabel}`}><Check className="h-4 w-4 sm:mr-1" /><span className="sr-only sm:not-sr-only">Confirm</span></Button>}
-        {(ready || isReview) && (!tx.linked_transaction_id || isReview) ? <Button size="sm" variant="ghost" className={cn("h-11 px-3 text-muted-foreground sm:h-9", !detailsOpen && "hidden sm:inline-flex")} disabled={pendingActionId !== null} aria-label={`Decline ${actionName}`} onClick={() => handleDeclineUpcoming(outgoing)}>Decline</Button>
+        {(ready || isReview || recurring) && (!tx.linked_transaction_id || isReview) ? <Button size="sm" variant="ghost" className={cn("h-11 px-3 text-muted-foreground sm:h-9", !detailsOpen && !editable && "hidden sm:inline-flex")} disabled={pendingActionId !== null} aria-label={recurring ? 'Skip recurring payment' : `Decline ${actionName}`} onClick={() => handleDeclineUpcoming(outgoing)}>{recurring ? 'Skip' : 'Decline'}</Button>
           : !tx.linked_transaction_id && <Button size="icon" variant="ghost" className="h-11 w-11 sm:h-9 sm:w-9" aria-label={group ? 'Delete upcoming split' : 'Delete upcoming transaction'} disabled={deletingId === tx.id} onClick={event => { event.stopPropagation(); if (group && tx.split_id) handleDeleteSplit(tx.split_id); else handleDelete(tx.id) }}><Trash2 className="h-4 w-4" /></Button>}
       </div>}
       {/* Align split amounts with the total above, allowing for actions when they share its row. */}

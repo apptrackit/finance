@@ -1,3 +1,4 @@
+import { addUtcDays, isoDate, recurringDates } from '../../../shared/recurring-dates'
 import { AppError } from '../errors/codes'
 import { RecurringScheduleRepository } from '../repositories/recurring-schedule.repository'
 import { TransactionRepository } from '../repositories/transaction.repository'
@@ -18,12 +19,25 @@ function validateTiming({ frequency, day_of_week, day_of_month, month }: Pick<Cr
   }
 }
 
+function nextReview(schedule: RecurringSchedule, first: string) {
+  if (!schedule.estimate_method || !schedule.is_active) return
+  return recurringDates(schedule, first, addUtcDays(first, 366), 1)[0]
+}
+
 export class RecurringScheduleService {
   constructor(
     private recurringRepo: RecurringScheduleRepository,
     private transactionRepo: TransactionRepository,
     private accountRepo: AccountRepository
   ) {}
+
+  history(id: string, offset: number) {
+    return this.recurringRepo.history(id, offset)
+  }
+
+  candidates(account: string, income: boolean, search: string, today: string) {
+    return this.recurringRepo.candidates(account, income, search, today)
+  }
 
   async getAllSchedules(): Promise<RecurringScheduleResponseDto[]> {
     const schedules = await this.recurringRepo.findAll()
@@ -38,7 +52,7 @@ export class RecurringScheduleService {
     return this.toDto(schedule)
   }
 
-  async createSchedule(dto: CreateRecurringScheduleDto): Promise<RecurringScheduleResponseDto> {
+  async createSchedule(dto: CreateRecurringScheduleDto, clientDate?: string): Promise<RecurringScheduleResponseDto> {
     // Validate inputs
     if (!['daily', 'weekly', 'monthly', 'yearly'].includes(dto.frequency)) {
       throw new Error('Invalid frequency')
@@ -84,7 +98,10 @@ export class RecurringScheduleService {
       }
     }
 
+    if (dto.type === 'transfer' && dto.estimate_method) throw AppError.validation('Transfers post automatically.')
+    if (dto.history_ids?.length && !dto.estimate_method) throw AppError.validation('Select manual confirmation to link payments.')
     const schedule: RecurringSchedule = {
+      estimate_method: dto.estimate_method,
       id: crypto.randomUUID(),
       type: dto.type,
       frequency: dto.frequency,
@@ -104,8 +121,9 @@ export class RecurringScheduleService {
       end_date: dto.end_date ?? undefined
     }
 
-    await this.recurringRepo.create(schedule)
-    return this.toDto(schedule)
+    const first = addUtcDays(isoDate(new Date()), 1)
+    await this.recurringRepo.create(schedule, dto.history_ids, nextReview(schedule, first), clientDate)
+    return this.getScheduleById(schedule.id)
   }
 
   async updateSchedule(id: string, dto: UpdateRecurringScheduleDto): Promise<RecurringScheduleResponseDto> {
@@ -119,6 +137,12 @@ export class RecurringScheduleService {
       throw AppError.validation('Schedule type cannot be changed. Create a new schedule instead.')
     }
 
+    if (dto.estimate_method && existing.type !== 'transaction') throw AppError.validation('Transfers post automatically.')
+    const changesIdentity = (dto.account_id && dto.account_id !== existing.account_id)
+      || (dto.amount !== undefined && Math.sign(dto.amount) !== Math.sign(existing.amount))
+    if (changesIdentity && existing.type === 'transaction' && (existing.estimate_method || await this.recurringRepo.hasPayments(id))) {
+      throw AppError.validation('Create a separate schedule for another account or payment direction.')
+    }
     const source = dto.account_id ?? existing.account_id
     const destination = dto.to_account_id ?? existing.to_account_id
     const editsAccounts = dto.account_id !== undefined || dto.to_account_id !== undefined
@@ -156,13 +180,17 @@ export class RecurringScheduleService {
     }
 
     // Omitted fields keep their saved values. Explicit nulls clear them in D1.
-    const expectedAccounts = editsTransfer ? existing : undefined
-    if (!await this.recurringRepo.update(id, updates, expectedAccounts)) {
+    const updated = { ...existing, ...updates } as RecurringSchedule
+    const today = isoDate(new Date())
+    const date = !updated.last_processed_date || updated.last_processed_date <= today
+      ? nextReview(updated, addUtcDays(today, 1)) : undefined
+    const saved = existing.estimate_method || updated.estimate_method
+      ? await this.recurringRepo.update(id, updates, existing, date ? { schedule: updated, date } : undefined)
+      : await this.recurringRepo.update(id, updates, editsTransfer || changesIdentity ? existing : undefined)
+    if (!saved) {
       throw new AppError('HISTORY_CHANGED', 'Schedule changed. Reload before saving again.', 409)
     }
-    const updated = await this.recurringRepo.findById(id)
-    if (!updated) throw AppError.notFound('RECURRING_SCHEDULE_NOT_FOUND', 'Recurring schedule not found')
-    return this.toDto(updated)
+    return this.getScheduleById(id)
   }
 
   async deleteSchedule(id: string): Promise<void> {
@@ -195,6 +223,14 @@ export class RecurringScheduleService {
         continue
       }
 
+      if (schedule.estimate_method) {
+        if (schedule.last_processed_date && schedule.last_processed_date > todayStr) continue
+        const first = schedule.last_processed_date === todayStr ? addUtcDays(todayStr, 1) : todayStr
+        const date = nextReview(schedule, first)
+        if (date) await this.recurringRepo.queue(schedule, date)
+        continue
+      }
+      if (schedule.last_processed_date && schedule.last_processed_date >= todayStr) continue
       // Check if we should process this schedule today
       if (!this.shouldProcessToday(schedule, today)) {
         continue
@@ -356,6 +392,8 @@ export class RecurringScheduleService {
   private toDto(schedule: RecurringSchedule): RecurringScheduleResponseDto {
     return {
       id: schedule.id,
+      estimate_method: schedule.estimate_method,
+      estimate: schedule.estimate,
       type: schedule.type,
       frequency: schedule.frequency,
       day_of_week: schedule.day_of_week,

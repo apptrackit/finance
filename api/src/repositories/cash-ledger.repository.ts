@@ -25,6 +25,7 @@ const columns = [
   'created_at',
   'updated_at',
   'split_id',
+  'schedule_id', 'occurrence_date', 'estimated_amount',
 ] as const
 function values(t: Transaction, now: number): Value[] {
   return [
@@ -46,6 +47,9 @@ function values(t: Transaction, now: number): Value[] {
     t.created_at ?? now,
     t.updated_at ?? now,
     t.split_id ?? null,
+    t.schedule_id ?? null,
+    t.occurrence_date ?? null,
+    t.estimated_amount ?? null,
   ]
 }
 type CashSplit = {
@@ -59,6 +63,7 @@ export type CashMutation = {
   after: Transaction[]
   accounts: Account[]
   now: number
+  clientDate?: string
   split?: {
     before: CashSplit | null
     after: CashSplit | null
@@ -220,6 +225,7 @@ export class CashLedgerRepository {
         'is_active',
         'created_at',
         'last_processed_date',
+        'estimate_method',
         'remaining_occurrences',
         'end_date',
       ] as const
@@ -494,6 +500,18 @@ export class CashLedgerRepository {
             claim,
           ),
       )
+    }
+    // Refresh untouched future suggestions only. Due and rescheduled payments
+    // retain the estimate the user saw, even when older history changes.
+    const affected = new Set([...op.before, ...op.after].filter(t => t.status === 'posted').map(t => t.schedule_id))
+    for (const id of affected) {
+      if (!id) continue
+      statements.push(this.db.prepare(`UPDATE transactions AS t SET amount=e.estimate,
+        estimated_amount=e.estimate, updated_at=MAX(t.updated_at+1,?)
+        FROM recurring_estimates AS e WHERE t.schedule_id=e.id AND e.id=?
+          AND e.estimate_method IS NOT NULL AND t.status='pending' AND t.amount=t.estimated_amount
+          AND t.date=t.occurrence_date AND t.date>? AND t.amount!=e.estimate AND ${guard}`)
+        .bind(op.now, id, op.clientDate ?? new Date(op.now).toISOString().slice(0,10), claim))
     }
     const result = await this.db.batch(statements)
     return (result[0].meta.changes ?? 0) > 0
