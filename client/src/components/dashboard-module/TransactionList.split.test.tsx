@@ -232,6 +232,35 @@ describe('split rows in the list', () => {
     expect(calls().filter(call => call.method === 'DELETE')).toEqual([expect.objectContaining({ url: '/api/transactions/splits/sp1' })])
   })
 
+  it('does not round saved line amounts while editing a note', async () => {
+    const user = userEvent.setup()
+    const { onTransactionAdded } = renderList({ transactions: [
+      { ...splitLines[0], amount: -4.004 }, { ...splitLines[1], amount: -5.996 },
+    ] })
+    await user.click(screen.getByRole('button', { name: 'Edit split' }))
+    const form = within(dialog())
+    expect(form.getByLabelText('Total')).toHaveValue('10')
+    expect(form.getByLabelText('Amount for line 1')).toHaveValue('5.996')
+    expect(form.getByLabelText('Amount for line 2')).toHaveValue('4.004')
+    await user.type(form.getByLabelText('Note for line 2'), 'Soap')
+    await user.click(form.getByRole('button', { name: 'Save 2 transactions' }))
+    await waitFor(() => expect(onTransactionAdded).toHaveBeenCalledOnce())
+    expect(calls().find(call => call.method === 'PUT')?.body).toMatchObject({
+      lines: [{ amount: -5.996 }, { amount: -4.004, note: 'Soap' }],
+    })
+  })
+
+  it('shows a sub-cent overage and blocks saving until it is resolved', async () => {
+    const user = userEvent.setup()
+    renderList({ transactions: [{ ...splitLines[0], amount: -4 }, { ...splitLines[1], amount: -6 }] })
+    await user.click(screen.getByRole('button', { name: 'Edit split' }))
+    const form = within(dialog())
+    await user.type(form.getByLabelText('Amount for line 2'), ',004')
+    expect(form.getByRole('status')).toHaveTextContent('0.004 HUF over')
+    await user.click(form.getByRole('button', { name: 'Assign the full amount' }))
+    expect(calls().some(call => call.method === 'PUT')).toBe(false)
+  })
+
   it('turns a split with one line left back into an ordinary transaction', async () => {
     const user = userEvent.setup()
     renderList({ transactions: splitLines })

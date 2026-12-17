@@ -20,7 +20,7 @@ import { API_BASE_URL, apiFetch } from '../../config'
 import { usePrivacy } from '../../context/PrivacyContext'
 import { useAlert } from '../../context/AlertContext'
 import { SplitLinesEditor } from './SplitLinesEditor'
-import { resolveSplit, startSplit, newSplitLine, toSplitPayloadLines, type SplitLineDraft } from '../../lib/transaction-split'
+import { resolveSplit, SPLIT_PRECISION_ERROR, startSplit, newSplitLine, toSplitPayloadLines, type SplitLineDraft } from '../../lib/transaction-split'
 import { AmountInput } from '../common/amount-input'
 import { formatAmount, formatCalculatedAmount, formatStoredCashAmount, parseAmount, sumAmounts } from '../../lib/amount'
 import { cashAccountPickerLabel } from '../../lib/cash-account-label'
@@ -563,7 +563,8 @@ export function TransactionList({
     if (splitLines) {
       const resolution = resolveSplit(formData.amount, splitLines)
       if (!resolution.valid) {
-        showAlert({ type: 'error', message: resolution.problem === 'amounts' ? 'Enter the amounts for each line'
+        showAlert({ type: 'error', message: resolution.problem === 'precision' ? SPLIT_PRECISION_ERROR
+          : resolution.problem === 'amounts' ? 'Enter the amounts for each line'
           : resolution.problem === 'category' ? 'Choose a category for each line' : 'Assign the full amount to the lines' })
         return
       }
@@ -799,7 +800,7 @@ export function TransactionList({
       account_id: lines[0].account_id,
       to_account_id: '',
       category_id: '',
-      amount: formatCalculatedAmount(Math.abs(total), { maximumFractionDigits: 2 }),
+      amount: formatAmount(Math.abs(total)),
       amount_to: '',
       description: lines[0].split_description || '',
       date: lines[0].date,
@@ -808,7 +809,7 @@ export function TransactionList({
       exclude_from_estimate: !!lines[0].exclude_from_estimate,
     })
     setSplitLines(lines.map(line => ({
-      ...newSplitLine(line.category_id || '', formatCalculatedAmount(Math.abs(line.amount), { maximumFractionDigits: 2 })),
+      ...newSplitLine(line.category_id || '', formatAmount(Math.abs(line.amount))),
       note: line.description || '',
     })))
     setEditingId(null)

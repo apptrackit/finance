@@ -6,7 +6,7 @@ import { Button } from '../common/button'
 import { Input } from '../common/input'
 import { Label } from '../common/label'
 import { Select } from '../common/select'
-import { formatAmount, parseAmount } from '../../lib/amount'
+import { balanceDifference, formatAmount, parseAmount } from '../../lib/amount'
 import { cn } from '../../lib/utils'
 
 import type { AccountFormData } from './account-form'
@@ -52,16 +52,22 @@ function ManageAction({ icon, title, description, disabled, destructive, onClick
   </button>
 }
 
+// Keep the familiar two decimal places for cash without rounding smaller changes.
+function cashLabel(value: number) {
+  const [whole, fraction = ''] = formatAmount(value).split('.')
+  return `${whole}.${fraction.padEnd(2, '0')}`
+}
+
 export function EditAccountForm(props: Props) {
   const { value, onChange, locked, archived, busy, hidden } = props
   const readOnly = locked || archived
   const balance = value.balance.trim() === '' ? 0 : parseAmount(value.balance)
-  const difference = balance === null ? null : balance - props.savedBalance
-  const changed = difference !== null && difference !== 0
+  const changed = balance !== null && balance !== props.savedBalance
+  const difference = balance === null ? null : balanceDifference(balance, props.savedBalance)
   const holding = value.type === 'investment'
   const quantity = holding && value.asset_type !== 'manual'
-  const amountOptions = { maximumFractionDigits: quantity ? 12 : 8, minimumFractionDigits: quantity ? 0 : 2 }
-  const differenceText = hidden ? '••••••' : `${difference !== null && difference > 0 ? '+' : ''}${formatAmount(difference ?? 0, amountOptions)}`
+  const saved = holding ? formatAmount(props.savedBalance, { maximumFractionDigits: quantity ? 12 : 8, minimumFractionDigits: quantity ? 0 : 2 }) : cashLabel(props.savedBalance)
+  const differenceText = hidden ? '••••••' : difference === null ? '—' : `${difference > 0 ? '+' : ''}${cashLabel(difference)}`
   const update = <K extends keyof AccountFormData>(key: K, next: AccountFormData[K]) => onChange({ ...value, [key]: next })
 
   return <form onSubmit={props.onSubmit} className="flex min-h-0 flex-1 flex-col">
@@ -75,7 +81,7 @@ export function EditAccountForm(props: Props) {
         <div className="space-y-2">
           <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
             <Label htmlFor="edit-balance" className="text-[13px]">{quantity ? 'Quantity' : holding ? 'Current value' : 'Balance'}</Label>
-            <span className="text-xs tabular-nums text-muted-foreground">Saved: {hidden ? '••••••' : formatAmount(props.savedBalance, amountOptions)} {props.savedCurrency}</span>
+            <span className="text-xs tabular-nums text-muted-foreground">Saved: {hidden ? '••••••' : saved} {props.savedCurrency}</span>
           </div>
           <div className="flex h-[52px] items-center gap-2.5 rounded-xl border border-border bg-background px-4 focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/15">
             {readOnly && hidden ? <Input id="edit-balance" value="••••••" readOnly className="border-0 bg-transparent p-0 text-[26px]" /> : <AmountInput id="edit-balance" value={value.balance} onValueChange={next => update('balance', next)} readOnly={holding && !quantity} allowNegative placeholder="0"
@@ -85,14 +91,15 @@ export function EditAccountForm(props: Props) {
           {balance === null && <p role="status" className="text-xs text-destructive">Enter a complete balance to save.</p>}
           {changed && !holding && <div className="space-y-2.5 rounded-xl bg-secondary p-3">
             <div className="flex flex-wrap items-center gap-2 text-[13px]"><span className="text-muted-foreground">Difference</span>
-              <span className={cn('rounded-full px-2 py-0.5 font-semibold tabular-nums', hidden ? 'bg-background text-muted-foreground' : difference! > 0 ? 'bg-success/10 text-success' : 'bg-destructive/10 text-destructive')}>{differenceText} {value.currency}</span>
+              <span className={cn('rounded-full px-2 py-0.5 font-semibold tabular-nums', hidden || difference === null ? 'bg-background text-muted-foreground' : difference > 0 ? 'bg-success/10 text-success' : 'bg-destructive/10 text-destructive')}>{differenceText} {value.currency}</span>
             </div>
             <div role="group" aria-label="Balance adjustment method" className="grid grid-cols-2 gap-1 rounded-[9px] border border-border/50 bg-background p-[3px]">
               {[{ transaction: true, label: 'Record as transaction' }, { transaction: false, label: 'Overwrite balance' }].map(mode => <button key={mode.label} type="button" aria-pressed={value.adjustWithTransaction === mode.transaction} onClick={() => update('adjustWithTransaction', mode.transaction)}
                 className={cn('min-h-[30px] rounded-md px-1 py-1 text-[13px] font-medium', value.adjustWithTransaction === mode.transaction ? 'bg-secondary text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}>{mode.label}</button>)}
             </div>
             <p className="text-xs leading-relaxed text-muted-foreground">{value.adjustWithTransaction
-              ? `An adjustment transaction for ${differenceText} ${value.currency} will be added, so history stays consistent. Choose its details after saving.`
+              ? difference === null ? 'This difference cannot be recorded exactly. Check the balance.'
+                : `An adjustment transaction for ${differenceText} ${value.currency} will be added, so history stays consistent. Choose its details after saving.`
               : 'The balance is replaced directly. No transaction is created and past totals won’t reflect the difference.'}</p>
           </div>}
         </div>
@@ -129,7 +136,7 @@ export function EditAccountForm(props: Props) {
         {props.dirty && <><span className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" /><span>Unsaved changes</span><button type="button" disabled={busy || props.confirmingDelete} onClick={props.onRevert} className="text-foreground underline underline-offset-2 disabled:opacity-50">Revert</button></>}
       </div>
       <Button type="button" variant="outline" className="h-9 px-3.5" disabled={busy} onClick={props.onCancel}>Cancel</Button>
-      <Button type="submit" className="h-9 px-4 shadow-none" disabled={!props.dirty || readOnly || busy || balance === null || props.confirmingDelete}>{props.saving ? 'Saving…' : 'Save changes'}</Button>
+      <Button type="submit" className="h-9 px-4 shadow-none" disabled={!props.dirty || readOnly || busy || balance === null || (!holding && value.adjustWithTransaction && difference === null) || props.confirmingDelete}>{props.saving ? 'Saving…' : 'Save changes'}</Button>
     </div>
   </form>
 }

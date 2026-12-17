@@ -8,8 +8,8 @@ import { Select } from '../common/select'
 import { SplitLinesEditor } from './SplitLinesEditor'
 import { usePrivacy } from '../../context/PrivacyContext'
 import { useUnsavedChanges } from '../../navigation/UnsavedChanges'
-import { formatCalculatedAmount } from '../../lib/amount'
-import { resolveSplit, startSplit, toSplitPayloadLines, type SplitLineDraft } from '../../lib/transaction-split'
+import { balanceDifference, formatAmount as money } from '../../lib/amount'
+import { resolveSplit, SPLIT_PRECISION_ERROR, startSplit, toSplitPayloadLines, type SplitLineDraft } from '../../lib/transaction-split'
 
 type Category = { id: string; name: string; icon?: string; type: 'income' | 'expense' }
 
@@ -36,17 +36,15 @@ interface AdjustmentComposerProps {
   onSave: (save: AdjustmentSave) => Promise<void>
 }
 
-const money = (value: number) => formatCalculatedAmount(value, { maximumFractionDigits: 2 })
-
 /**
  * The transaction composer for a balance edit: amount and account are fixed by the
  * difference, everything else (single or split, date, note) uses the normal controls.
  */
 export function AdjustmentComposer({ isOpen, accountName, currency, oldBalance, newBalance, categories, today, onClose, onSave }: AdjustmentComposerProps) {
   const { privacyMode } = usePrivacy()
-  const difference = Math.round((newBalance - oldBalance) * 1e8) / 1e8
-  const type = difference < 0 ? 'expense' : 'income'
-  const total = Math.abs(difference)
+  const difference = balanceDifference(newBalance, oldBalance)
+  const type = newBalance < oldBalance ? 'expense' : 'income'
+  const total = Math.abs(difference ?? 0)
   const typedCategories = categories.filter(category => category.type === type)
   const [category, setCategory] = useState('')
   const [date, setDate] = useState(today)
@@ -71,14 +69,15 @@ export function AdjustmentComposer({ isOpen, accountName, currency, oldBalance, 
   const future = date > today
   const hidden = privacyMode === 'hidden'
   const mask = (value: string) => hidden ? '••••••' : value
-  const sign = difference < 0 ? '−' : '+'
+  const sign = type === 'expense' ? '−' : '+'
 
   const save = async (event: React.FormEvent) => {
     event.preventDefault()
-    if (saving) return
+    if (saving || difference === null || difference === 0) return
     if (future) { setError('A balance adjustment cannot be dated in the future'); return }
     if (resolution && !resolution.valid) {
-      setError(resolution.problem === 'category' ? 'Choose a category for each line' : 'Assign the full amount to the lines')
+      setError(resolution.problem === 'precision' ? SPLIT_PRECISION_ERROR
+        : resolution.problem === 'category' ? 'Choose a category for each line' : 'Assign the full amount to the lines')
       return
     }
     setSaving(true)
@@ -106,7 +105,9 @@ export function AdjustmentComposer({ isOpen, accountName, currency, oldBalance, 
         <div className="space-y-1 rounded-xl border border-border bg-background p-4">
           <p className="text-xs text-muted-foreground">{lines ? 'Total' : 'Amount'}</p>
           <p className="flex items-center gap-2 text-3xl font-semibold tabular-nums">
-            <span className={type === 'income' ? 'text-success' : undefined}>{mask(`${sign}${money(total)}`)}</span>
+            <span className="min-w-0 [overflow-wrap:anywhere]">
+              <span className={type === 'income' ? 'text-success' : undefined}>{difference === null ? '—' : mask(`${sign}${money(total)}`)}</span>
+            </span>
             <span className="text-sm font-semibold text-muted-foreground">{currency}</span>
             <Lock className="h-3.5 w-3.5 text-muted-foreground" aria-label="Fixed by the balance difference" />
           </p>
@@ -153,6 +154,7 @@ export function AdjustmentComposer({ isOpen, accountName, currency, oldBalance, 
             <span className="text-sm text-muted-foreground">Exclude from estimate calculation (one-time expense)</span>
           </label>
         )}
+        {difference === null && <p role="alert" className="text-sm text-destructive">This balance change cannot be recorded exactly. Check the balance and try again.</p>}
         {future && <p className="text-xs text-destructive">A balance adjustment cannot be dated in the future.</p>}
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
 

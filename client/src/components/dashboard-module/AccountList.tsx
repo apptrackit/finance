@@ -349,7 +349,7 @@ export function AccountList({ accounts, onAccountAdded, loading, manage = false,
         // Check if we need to show adjustment choice modal
         if (formData.type !== 'investment' && formData.adjustWithTransaction) {
           const account = accounts.find(a => a.id === editingId)
-          if (account && account.balance !== payload.balance) {
+          if (account && (payload.expected_balance ?? account.balance) !== payload.balance) {
             // Store pending adjustment and show choice modal
             setPendingAdjustment({
               payload,
@@ -590,48 +590,35 @@ export function AccountList({ accounts, onAccountAdded, loading, manage = false,
     return currency === 'HUF' ? `${sign}${formatted} ${symbol}` : `${sign}${symbol}${formatted}`
   }
 
-  // Recording the difference: a single line keeps the account update as it was; several lines are saved as one
-  // split whose balance change is guarded by the balance the user saw, then the remaining account fields are saved.
+  // The account correction and all its lines must use the same saved balance and version.
   const handleAdjustmentConfirm = async (save: AdjustmentSave) => {
     if (!pendingAdjustment) return
-    const { payload, accountId, oldBalance, newBalance } = pendingAdjustment
-
-    if (save.lines.length > 1) {
-      await apiFetch(`${API_BASE_URL}/transactions/splits`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          account_id: accountId,
-          date: save.date,
-          description: save.description,
-          exclude_from_estimate: save.excludeFromEstimate,
-          lines: save.lines,
-          balance_adjustment: { expected_balance: oldBalance, new_balance: newBalance },
-        }),
-      })
-      await apiFetch(`${API_BASE_URL}/accounts/${accountId}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...payload, adjustWithTransaction: false }),
-      })
-    } else {
-      const [line] = save.lines
-      await apiFetch(`${API_BASE_URL}/accounts/${accountId}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...payload,
-          adjustWithTransaction: true,
-          splitTransactions: [{
-            id: crypto.randomUUID(),
-            description: save.description || line.note || '',
-            amount: line.amount,
-            category_id: line.category_id || '',
-            date: save.date,
-          }],
-        }),
-      })
+    const { payload, accountId } = pendingAdjustment
+    const [line] = save.lines
+    const adjustment = save.lines.length > 1 ? {
+      adjustWithTransaction: 'split',
+      adjustment_split: {
+        date: save.date,
+        description: save.description,
+        exclude_from_estimate: save.excludeFromEstimate,
+        lines: save.lines,
+      },
+    } : {
+      adjustWithTransaction: true,
+      splitTransactions: [{
+        id: crypto.randomUUID(),
+        description: save.description || line.note || '',
+        amount: line.amount,
+        category_id: line.category_id || '',
+        date: save.date,
+        exclude_from_estimate: save.excludeFromEstimate,
+      }],
     }
+    await apiFetch(`${API_BASE_URL}/accounts/${accountId}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...payload, ...adjustment }),
+    })
 
     setShowAdjustment(false)
     setEditingId(null)

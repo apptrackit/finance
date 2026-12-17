@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { SaveSplitSchema } from './transaction-split.validator'
 import { validLocalDate, validHoldingNumber } from '../../../shared/holding'
 
 const SUPPORTED_CURRENCIES = ['HUF', 'EUR', 'USD', 'GBP', 'CHF', 'PLN', 'CZK', 'RON', 'MXN']
@@ -61,6 +62,7 @@ const SplitTransactionSchema = z.object({
   description: z.string(),
   amount: z.number().finite(),
   category_id: z.string(),
+  exclude_from_estimate: z.boolean().optional(),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be YYYY-MM-DD'),
 })
 
@@ -78,7 +80,10 @@ export const UpdateAccountSchema = z.object({
   expected_balance: z.number().finite().optional(),
   expected_updated_at: z.number().finite().optional(),
   correction_date: dateSchema.optional(),
-  adjustWithTransaction: z.boolean().optional(),
+  // A distinct mode also makes older Workers reject grouped requests instead of
+  // stripping the new field and posting an ordinary adjustment.
+  adjustWithTransaction: z.union([z.boolean(), z.literal('split')]).optional(),
+  adjustment_split: SaveSplitSchema.omit({ account_id: true, balance_adjustment: true }).optional(),
   splitTransactions: z.array(SplitTransactionSchema).optional(),
 }).superRefine((data, ctx) => {
   if (!isValidAccountCurrency(data)) {
