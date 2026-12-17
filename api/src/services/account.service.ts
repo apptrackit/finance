@@ -4,6 +4,8 @@ import type { HoldingOpeningDto } from '../dtos/account.dto'
 import { Account } from '../models/Account'
 import type { Transaction } from '../models/Transaction'
 import { AccountRepository } from '../repositories/account.repository'
+import { TransactionSplitRepository, type TransactionSplit } from '../repositories/transaction-split.repository'
+import { TransactionSplitService } from './transaction-split.service'
 import { TransactionRepository } from '../repositories/transaction.repository'
 import { CreateAccountDto, UpdateAccountDto } from '../dtos/account.dto'
 import { AppError } from '../errors/codes'
@@ -71,6 +73,13 @@ export class AccountService {
     const revision = await this.accountRepo.financialRevision()
     const existing = await this.requireActive(id)
     const now = Date.now()
+    const { adjustment_split, adjustWithTransaction, splitTransactions, ...changes } = dto
+    if ((adjustWithTransaction === 'split') !== !!adjustment_split) {
+      throw AppError.validation('A grouped adjustment requires both split mode and its lines')
+    }
+    if (adjustment_split && (dto.expected_balance === undefined || dto.balance === undefined || splitTransactions !== undefined)) {
+      throw AppError.validation('Provide the saved balance, new balance and one grouped adjustment')
+    }
     if (dto.type && dto.type !== existing.type && (dto.type === 'investment' || existing.type === 'investment')) throw new AppError('HOLDING_HISTORY_METADATA', 'Create a separate account to change between cash and investment', 409)
     if (existing.type === 'investment') {
       if ((existing.asset_type === 'manual' && dto.balance !== undefined && dto.balance !== existing.balance)
@@ -128,21 +137,32 @@ export class AccountService {
       || (dto.expected_updated_at !== undefined && dto.expected_updated_at !== existing.updated_at)) {
       throw new AppError('HISTORY_CHANGED', 'Cash account changed; refresh before correcting it.', 409)
     }
-    const after: Account = { ...existing, ...dto, updated_at: now, currency: dto.currency?.trim().toUpperCase() || existing.currency }
+    const after: Account = { ...existing, ...changes, updated_at: now, currency: dto.currency?.trim().toUpperCase() || existing.currency }
     let difference = 0, splitTotal = 0
     try {
-      if (dto.adjustWithTransaction) {
+      if (adjustWithTransaction === true) {
         difference = addDecimal(after.balance, -existing.balance)
-        if (dto.splitTransactions?.length) splitTotal = addDecimal(...dto.splitTransactions.map(t => t.amount))
+        if (splitTransactions?.length) splitTotal = addDecimal(...splitTransactions.map(t => t.amount))
       }
     } catch(error) { throw AppError.validation((error as Error).message) }
     const rows: Transaction[] = []
-    if (dto.adjustWithTransaction && difference !== 0) {
-      if (dto.splitTransactions?.length) {
+    let split: TransactionSplit | undefined
+    if (adjustment_split) {
+      // Validate and build the same posted lines as a standalone split. The correction
+      // owns the balance change, so the ledger must commit both in one guarded batch.
+      const write = TransactionSplitService.prepare({
+        ...adjustment_split,
+        account_id: id,
+        balance_adjustment: { expected_balance: existing.balance, new_balance: after.balance },
+      }, crypto.randomUUID(), this.today(clientDate))
+      split = { id: write.id, description: write.description, created_at: now, updated_at: now }
+      rows.push(...TransactionSplitRepository.rows(write, now))
+    } else if (adjustWithTransaction && difference !== 0) {
+      if (splitTransactions?.length) {
         if (splitTotal !== difference) {
           throw AppError.validation('Split adjustments must add up to the balance difference')
         }
-        for (const split of dto.splitTransactions) rows.push({ ...split, account_id: id })
+        for (const line of splitTransactions) rows.push({ ...line, account_id: id })
       } else {
         rows.push({
           id: crypto.randomUUID(), account_id: id, amount: difference,
@@ -152,7 +172,11 @@ export class AccountService {
       }
     }
     if (rows.some(t => t.date > this.today(clientDate))) throw AppError.validation('Balance adjustment transactions cannot be future-dated')
-    await this.transactionRepo.cashLedger.commit({ before: [], after: rows, accounts: [existing], now, correction: { before: existing, after, revision } })
+    await this.transactionRepo.cashLedger.commit({
+      before: [], after: rows, accounts: [existing], now,
+      correction: { before: existing, after, revision },
+      split: split ? { before: null, after: split } : undefined,
+    })
 
     // Return updated account
     const updatedAccount = await this.accountRepo.findById(id)

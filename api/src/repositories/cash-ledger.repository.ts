@@ -262,7 +262,11 @@ export class CashLedgerRepository {
         const delta = addDecimal(...terms)
         if (delta === 0 || id === op.correction?.before.id) continue
         const a = accounts.find((a) => a.id === id)!
-        const recovery = await recoverCashBalance(this.db, id, a.balance)
+        // A guarded adjustment targets the exact observed balance, even if a
+        // different opening could be inferred from historical ledger evidence.
+        const recovery = op.split?.expected_balance?.account_id === id
+          ? null
+          : await recoverCashBalance(this.db, id, a.balance)
         balanceChanges.push({
           account_id: id,
           before: a.balance,
@@ -296,7 +300,7 @@ export class CashLedgerRepository {
         'A cash mutation requires its account and ledger facts',
       )
     const action =
-      op.correction || (op.before.length && op.after.length)
+      entity === 'account' || (op.before.length && op.after.length)
         ? 'UPDATE'
         : op.after.length
           ? 'CREATE'
@@ -334,6 +338,23 @@ export class CashLedgerRepository {
       )
     if (op.correction) {
       const a = op.correction.after
+      // For a grouped correction the batch claim audits the new split. Keep
+      // the usual account update audit alongside it and the per-line records.
+      if (op.split?.after) {
+        statements.push(
+          this.db
+            .prepare(
+              `INSERT INTO audit_log(id,action,entity,entity_id,details,created_at) SELECT ?,'UPDATE','account',?,?,? WHERE ${guard}`,
+            )
+            .bind(
+              crypto.randomUUID(),
+              a.id,
+              JSON.stringify({ account: op.correction, split_id: op.split.after.id }),
+              op.now,
+              claim,
+            ),
+        )
+      }
       const fields = [
         'name',
         'type',

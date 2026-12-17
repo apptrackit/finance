@@ -12,9 +12,8 @@ export interface SavedSplit {
   total: number
 }
 
-const round = (value: number) => Math.round(value * 1e8) / 1e8
-function sumAmounts(lines: {amount:number}[]) {
-  try { return addDecimal(...lines.map(line => line.amount)) }
+function sumAmounts(values: number[]) {
+  try { return addDecimal(...values) }
   catch(error) { throw AppError.validation((error as Error).message) }
 }
 
@@ -36,9 +35,9 @@ export class TransactionSplitService {
     return account
   }
 
-  private prepare(dto: SaveSplitDto, id: string, today?: string, pending?: PendingSplitReview): SplitWrite {
+  static prepare(dto: SaveSplitDto, id: string, today: string, pending?: PendingSplitReview): SplitWrite {
     // A pending split (an MCP review draft) may wait for its date; a posted one cannot be in the future.
-    if (!pending && dto.date > this.todayString(today)) {
+    if (!pending && dto.date > today) {
       throw AppError.validation('A split cannot be dated in the future')
     }
     if (pending && dto.balance_adjustment) {
@@ -55,10 +54,10 @@ export class TransactionSplitService {
       // An undone split keeps the shared payee as the transaction description.
       description: (dto.lines.length === 1 ? dto.description?.trim() : '') || line.note?.trim() || null,
     }))
-    const total = sumAmounts(lines)
+    const total = sumAmounts(lines.map(line => line.amount))
     if (dto.balance_adjustment) {
       const { expected_balance, new_balance } = dto.balance_adjustment
-      if (Math.abs(round(expected_balance + total) - new_balance) > 1e-6) {
+      if (sumAmounts([new_balance, -expected_balance]) !== total) {
         throw AppError.validation('The split total must equal the balance change')
       }
     }
@@ -83,7 +82,7 @@ export class TransactionSplitService {
     if (!allowed.includes(status)) {
       throw AppError.validation(status === 'cancelled' ? 'This split was declined' : status === 'posted' ? 'This split is already posted' : 'Only posted or pending splits can be changed')
     }
-    return { split, lines, total: sumAmounts(lines) }
+    return { split, lines, total: sumAmounts(lines.map(line => line.amount)) }
   }
 
   /** Review provenance of a pending split, kept by edits so the split stays a review draft. */
@@ -104,7 +103,7 @@ export class TransactionSplitService {
 
   async create(dto: SaveSplitDto, today?: string): Promise<SavedSplit> {
     this.assertUsable(await this.accountRepo.findById(dto.account_id))
-    const write = this.prepare(dto, crypto.randomUUID(), today)
+    const write = TransactionSplitService.prepare(dto, crypto.randomUUID(), this.todayString(today))
     // The balance the client saw guards the batch, so a concurrent change rejects the adjustment.
     const applied = await this.splitRepo.create(write, Date.now(), dto.balance_adjustment?.expected_balance)
     if (!applied) throw this.conflict()
@@ -115,9 +114,11 @@ export class TransactionSplitService {
     const previous = await this.load(id)
     this.assertUsable(await this.accountRepo.findById(previous.lines[0].account_id))
     this.assertUsable(await this.accountRepo.findById(dto.account_id))
-    const write = this.prepare(dto, id, today, this.pendingReview(previous))
+    // A replacement reverses the prior lines, so its total is not an adjustment delta.
+    if (dto.balance_adjustment) throw AppError.validation('Balance adjustments require a new split')
+    const write = TransactionSplitService.prepare(dto, id, this.todayString(today), this.pendingReview(previous))
     const now = Math.max(Date.now(), (previous.split.updated_at ?? 0) + 1)
-    const applied = await this.splitRepo.replace(previous, write, now, dto.balance_adjustment?.expected_balance)
+    const applied = await this.splitRepo.replace(previous, write, now)
     if (!applied) throw this.conflict()
     if (write.lines.length === 1) {
       // Undone split: the remaining line is an ordinary transaction and the split row is gone.

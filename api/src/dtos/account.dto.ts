@@ -1,3 +1,4 @@
+import type { SaveSplitDto } from './transaction-split.dto'
 import type { HoldingFields } from '../../../shared/holding'
 import { AccountType, AssetType } from '../models/Account'
 
@@ -7,6 +8,7 @@ export interface SplitTransactionDto {
   amount: number
   category_id: string
   date: string
+  exclude_from_estimate?: boolean
 }
 
 export interface HoldingOpeningDto {
@@ -52,7 +54,8 @@ export interface UpdateAccountDto extends HoldingWriteDto {
   asset_type?: AssetType
   exclude_from_net_worth?: boolean
   exclude_from_cash_balance?: boolean
-  adjustWithTransaction?: boolean
+  adjustWithTransaction?: boolean | 'split'
+  adjustment_split?: Omit<SaveSplitDto, 'account_id' | 'balance_adjustment'>
   splitTransactions?: SplitTransactionDto[]
 }
 

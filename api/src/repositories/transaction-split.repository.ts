@@ -76,7 +76,7 @@ export class TransactionSplitRepository {
     return results.map((row) => TransactionRepository.mapRow(row))
   }
 
-  private rows(split: SplitWrite, now: number): Transaction[] {
+  static rows(split: SplitWrite, now: number): Transaction[] {
     const pending = split.pending
     return split.lines.map((line) => ({
       id: line.id,
@@ -154,7 +154,7 @@ export class TransactionSplitRepository {
   ): Promise<boolean> {
     return this.commit(
       [],
-      this.rows(split, now),
+      TransactionSplitRepository.rows(split, now),
       null,
       {
         id: split.id,
@@ -170,17 +170,15 @@ export class TransactionSplitRepository {
     previous: LoadedSplit,
     next: SplitWrite,
     now: number,
-    expectedBalance?: number,
   ): Promise<boolean> {
     return this.commit(
       previous.lines,
-      this.rows(next, now),
+      TransactionSplitRepository.rows(next, now),
       previous.split,
       next.lines.length > 1
         ? { ...previous.split, description: next.description, updated_at: now }
         : null,
       now,
-      expectedBalance,
     )
   }
   async remove(previous: LoadedSplit, now: number): Promise<boolean> {
