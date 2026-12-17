@@ -28,7 +28,7 @@ npm run test:integration -- -t 'rolls back'
 | Workflow validation | Invalid Actions syntax, expressions, and shell commands |
 | CI passed | One stable check that requires every preceding job to succeed |
 
-The workflow runs on pull requests and pushes to `main` and `epic/**`, merge queues, and manual dispatch. It cancels superseded runs, uses timeouts and read-only repository permissions, pins Actions to commits, and uploads JUnit reports for seven days. Failed integration tests print the harness's Worker logs. Reports use synthetic fixtures only.
+The workflow runs on pull requests and pushes to `main` and `epic/**`, merge queues, and manual dispatch. It cancels superseded runs, uses timeouts and read-only repository permissions, pins Actions to commits, and uploads JUnit reports for seven days. CI splits the integration suite across three runners. Each runs its files serially and uploads its own JUnit report. All three must pass. To reproduce a single shard locally, run `npm run test:integration -- --shard=1/3` with the shard number shown on GitHub. Failed integration tests print the harness's Worker logs. Reports use synthetic fixtures only.
 
 ### Merge enforcement
 
