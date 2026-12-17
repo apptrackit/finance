@@ -6,6 +6,18 @@ import { CreateRecurringScheduleDto, UpdateRecurringScheduleDto, RecurringSchedu
 import { RecurringSchedule } from '../models/RecurringSchedule'
 import { Transaction } from '../models/Transaction'
 
+function validateTiming({ frequency, day_of_week, day_of_month, month }: Pick<CreateRecurringScheduleDto, 'frequency' | 'day_of_week' | 'day_of_month' | 'month'>) {
+  if (frequency === 'weekly' && (day_of_week == null || day_of_week < 0 || day_of_week > 6)) {
+    throw AppError.validation('Choose a weekday for a weekly schedule.')
+  }
+  if ((frequency === 'monthly' || frequency === 'yearly') && (day_of_month == null || day_of_month < 1 || day_of_month > 31)) {
+    throw AppError.validation('Choose a day of the month from 1 to 31.')
+  }
+  if (frequency === 'yearly' && (month == null || month < 0 || month > 11)) {
+    throw AppError.validation('Choose a month for a yearly schedule.')
+  }
+}
+
 export class RecurringScheduleService {
   constructor(
     private recurringRepo: RecurringScheduleRepository,
@@ -36,22 +48,7 @@ export class RecurringScheduleService {
       throw new Error('Invalid type')
     }
 
-    // Validate frequency-specific fields
-    if (dto.frequency === 'weekly' && (dto.day_of_week === undefined || dto.day_of_week < 0 || dto.day_of_week > 6)) {
-      throw new Error('day_of_week must be between 0-6 for weekly frequency')
-    }
-
-    if (dto.frequency === 'monthly' && (dto.day_of_month === undefined || dto.day_of_month < 1 || dto.day_of_month > 31)) {
-      throw new Error('day_of_month must be between 1-31 for monthly frequency')
-    }
-
-    if (dto.frequency === 'yearly' && (dto.day_of_month === undefined || dto.day_of_month < 1 || dto.day_of_month > 31)) {
-      throw new Error('day_of_month must be between 1-31 for yearly frequency')
-    }
-
-    if (dto.frequency === 'yearly' && (dto.month === undefined || dto.month < 0 || dto.month > 11)) {
-      throw new Error('month must be between 0-11 for yearly frequency')
-    }
+    validateTiming(dto)
 
     // Validate type-specific fields
     if (dto.type === 'transaction' && !dto.category_id) {
@@ -63,7 +60,7 @@ export class RecurringScheduleService {
     }
 
     if (dto.type === 'transfer' && dto.to_account_id === dto.account_id) {
-      throw new Error('Cannot transfer to same account')
+      throw new AppError('TRANSFER_SAME_ACCOUNT', 'Cannot transfer to the same account')
     }
 
     // Validate accounts exist
@@ -81,6 +78,9 @@ export class RecurringScheduleService {
       if (toAccount?.archived_at != null) throw new AppError('ACCOUNT_ARCHIVED', 'Restore this account before creating schedules.', 409)
       if (!toAccount) {
         throw new Error('To account not found')
+      }
+      if (dto.type === 'transfer' && account.currency !== toAccount.currency && dto.amount_to == null) {
+        throw AppError.validation('Enter the amount to receive in the destination currency.')
       }
     }
 
@@ -114,40 +114,55 @@ export class RecurringScheduleService {
       throw new Error('Recurring schedule not found')
     }
 
-    if (dto.is_active !== false) {
-      for (const accountId of [dto.account_id ?? existing.account_id,dto.to_account_id ?? existing.to_account_id].filter((id): id is string => !!id)) {
-        const account = await this.accountRepo.findById(accountId)
-        if (account?.type === 'investment') throw AppError.validation('Pause this legacy investment schedule and record confirmed linked trades instead')
+    const { type, ...updates } = dto
+    if (type !== undefined && type !== existing.type) {
+      throw AppError.validation('Schedule type cannot be changed. Create a new schedule instead.')
+    }
+
+    const source = dto.account_id ?? existing.account_id
+    const destination = dto.to_account_id ?? existing.to_account_id
+    const editsAccounts = dto.account_id !== undefined || dto.to_account_id !== undefined
+    // Keep pause available even for a legacy schedule with invalid accounts.
+    if (existing.type === 'transfer' && source === destination && (editsAccounts || dto.is_active !== false)) {
+      throw new AppError('TRANSFER_SAME_ACCOUNT', 'Cannot transfer to the same account')
+    }
+
+    const editsTransfer = existing.type === 'transfer' && (editsAccounts || dto.amount_to !== undefined)
+    if (dto.is_active !== false || editsTransfer) {
+      const account = await this.accountRepo.findById(source)
+      const target = destination ? await this.accountRepo.findById(destination) : null
+      if (account?.type === 'investment' || target?.type === 'investment') {
+        throw AppError.validation('Pause this legacy investment schedule and record confirmed linked trades instead')
+      }
+      if (!account || (existing.type === 'transfer' && !target)) throw AppError.validation('Choose valid cash accounts.')
+      if (account.archived_at != null || target?.archived_at != null) {
+        throw new AppError('ACCOUNT_ARCHIVED', 'Restore the account before changing this schedule.', 409)
+      }
+      const received = dto.amount_to === undefined ? existing.amount_to : dto.amount_to
+      if (existing.type === 'transfer' && target && account.currency !== target.currency && received == null) {
+        throw AppError.validation('Enter the amount to receive in the destination currency.')
       }
     }
 
-    // Validate frequency-specific fields if being updated
-    if (dto.frequency === 'weekly' && dto.day_of_week !== undefined && (dto.day_of_week < 0 || dto.day_of_week > 6)) {
-      throw new Error('day_of_week must be between 0-6 for weekly frequency')
+    if (dto.frequency !== undefined) {
+      // A partial edit may reuse saved calendar fields. Older annual rows
+      // without a month still run in their creation month.
+      validateTiming({
+        frequency: dto.frequency,
+        day_of_week: dto.day_of_week ?? existing.day_of_week,
+        day_of_month: dto.day_of_month ?? existing.day_of_month,
+        month: dto.month ?? existing.month ?? (existing.frequency === 'yearly' ? new Date(existing.created_at).getUTCMonth() : undefined),
+      })
     }
 
-    if (dto.frequency === 'monthly' && dto.day_of_month !== undefined && (dto.day_of_month < 1 || dto.day_of_month > 31)) {
-      throw new Error('day_of_month must be between 1-31 for monthly frequency')
+    // Omitted fields keep their saved values. Explicit nulls clear them in D1.
+    const expectedAccounts = editsTransfer ? existing : undefined
+    if (!await this.recurringRepo.update(id, updates, expectedAccounts)) {
+      throw new AppError('HISTORY_CHANGED', 'Schedule changed. Reload before saving again.', 409)
     }
-
-    if (dto.frequency === 'yearly' && dto.day_of_month !== undefined && (dto.day_of_month < 1 || dto.day_of_month > 31)) {
-      throw new Error('day_of_month must be between 1-31 for yearly frequency')
-    }
-
-    if (dto.frequency === 'yearly' && dto.month !== undefined && (dto.month < 0 || dto.month > 11)) {
-      throw new Error('month must be between 0-11 for yearly frequency')
-    }
-
-    // Convert null to undefined for fields that don't accept null
-    const updateData: Partial<RecurringSchedule> = {
-      ...dto,
-      remaining_occurrences: dto.remaining_occurrences ?? undefined,
-      end_date: dto.end_date ?? undefined
-    }
-
-    await this.recurringRepo.update(id, updateData)
     const updated = await this.recurringRepo.findById(id)
-    return this.toDto(updated!)
+    if (!updated) throw AppError.notFound('RECURRING_SCHEDULE_NOT_FOUND', 'Recurring schedule not found')
+    return this.toDto(updated)
   }
 
   async deleteSchedule(id: string): Promise<void> {

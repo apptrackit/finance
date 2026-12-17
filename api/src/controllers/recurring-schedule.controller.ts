@@ -32,7 +32,7 @@ export class RecurringScheduleController {
 
   async create(c: Context) {
     try {
-      const dto: CreateRecurringScheduleDto = await c.req.json()
+      const dto = c.get('validatedBody') as CreateRecurringScheduleDto
       const schedule = await this.service.createSchedule(dto)
       return c.json(schedule, 201)
     } catch (error: any) {
@@ -44,7 +44,7 @@ export class RecurringScheduleController {
   async update(c: Context) {
     try {
       const id = c.req.param('id')
-      const dto: UpdateRecurringScheduleDto = await c.req.json()
+      const dto = c.get('validatedBody') as UpdateRecurringScheduleDto
       const schedule = await this.service.updateSchedule(id, dto)
       return c.json(schedule)
     } catch (error: any) {
