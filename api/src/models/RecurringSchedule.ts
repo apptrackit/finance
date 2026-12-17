@@ -9,11 +9,11 @@ export interface RecurringSchedule {
   to_account_id?: string // Only for transfers
   category_id?: string // Only for transactions
   amount: number
-  amount_to?: number // Only for transfers with different currencies
-  description?: string
+  amount_to?: number | null // Defaults to the sent amount when absent
+  description?: string | null
   is_active: boolean
   created_at: number
   last_processed_date?: string // Last date when this was processed (YYYY-MM-DD)
-  remaining_occurrences?: number // Number of times left to process (undefined = unlimited)
-  end_date?: string // Date to stop processing (YYYY-MM-DD, undefined = no end date)
+  remaining_occurrences?: number | null // Null means unlimited
+  end_date?: string | null // Inclusive YYYY-MM-DD or null for no end date
 }

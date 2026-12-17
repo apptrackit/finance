@@ -52,7 +52,11 @@ export class RecurringScheduleRepository {
     ).run()
   }
 
-  async update(id: string, updates: Partial<RecurringSchedule>): Promise<void> {
+  async update(
+    id: string,
+    updates: Partial<RecurringSchedule>,
+    expectedAccounts?: Pick<RecurringSchedule, 'account_id' | 'to_account_id' | 'amount_to'>,
+  ): Promise<boolean> {
     const fields: string[] = []
     const values: (string | number | null)[] = []
 
@@ -90,11 +94,11 @@ export class RecurringScheduleRepository {
     }
     if (updates.amount_to !== undefined) {
       fields.push('amount_to = ?')
-      values.push(updates.amount_to ?? null)
+      values.push(updates.amount_to)
     }
     if (updates.description !== undefined) {
       fields.push('description = ?')
-      values.push(updates.description ?? null)
+      values.push(updates.description)
     }
     if (updates.is_active !== undefined) {
       fields.push('is_active = ?')
@@ -106,19 +110,23 @@ export class RecurringScheduleRepository {
     }
     if (updates.remaining_occurrences !== undefined) {
       fields.push('remaining_occurrences = ?')
-      values.push(updates.remaining_occurrences === null ? null : updates.remaining_occurrences)
+      values.push(updates.remaining_occurrences)
     }
     if (updates.end_date !== undefined) {
       fields.push('end_date = ?')
-      values.push(updates.end_date === null ? null : updates.end_date)
+      values.push(updates.end_date)
     }
 
-    if (fields.length === 0) return
+    if (fields.length === 0) return true
 
     values.push(id)
-    await this.db.prepare(
-      `UPDATE recurring_schedules SET ${fields.join(', ')} WHERE id = ?`
+    // Concurrent edits cannot combine into a self-transfer or clear a required foreign amount.
+    const guard = expectedAccounts ? ' AND account_id = ? AND to_account_id IS ? AND amount_to IS ?' : ''
+    if (expectedAccounts) values.push(expectedAccounts.account_id, expectedAccounts.to_account_id ?? null, expectedAccounts.amount_to ?? null)
+    const result = await this.db.prepare(
+      `UPDATE recurring_schedules SET ${fields.join(', ')} WHERE id = ?${guard}`
     ).bind(...values).run()
+    return (result.meta.changes ?? 0) > 0
   }
 
   async delete(id: string): Promise<void> {

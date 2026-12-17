@@ -27,7 +27,7 @@ The latest published release is [v4.3](https://github.com/apptrackit/finance/rel
 | Search | Search everything palette (Cmd/Ctrl+K) across full transaction history, pending items, accounts, categories, recurring schedules, amounts, and dates. |
 | Transactions | Income and expenses, categories and icons, linked transfers, search and date filters, split payments, save-and-add-another entry, balance adjustments, and recent-change indicators. |
 | Upcoming transactions | One-time future income and expenses, projected cash balances, and explicit confirmation or decline without changing the posted balance early. |
-| Recurring schedules | Daily, weekly, monthly, and yearly options; transaction and transfer schedules; pause/resume, end dates, occurrence limits, and a calendar view. |
+| Recurring schedules | Plan the next 30 days or a calendar month, inspect daily cash balances and shortfalls, and manage recurring transactions and transfers. |
 | Investments | Responsive portfolio history, allocation and sortable ETF/stock/crypto/manual holdings with native trends, coverage alerts, normalized free sources, dated manual values and exact linked cash trades. |
 | Analytics | Configurable widgets for cash trends, AI financial forecasts, income/expense trends and breakdowns, individual account trends, Money Map, and top expenses. |
 | AI financial forecasts | Saved HUF forecasts with 7/30/90-day ranges, daily cash paths, report history, source-data freshness, and privacy-aware narratives. |
@@ -73,6 +73,10 @@ Ordinary cash writes, pending confirmation, linked cash-transfer edits/deletions
 ### Recurring schedules
 
 The API Worker runs recurring processing using the configured daily cron (`0 0 * * *`, midnight UTC). It creates posted transactions and updates balances for eligible schedules, respecting locks, archived accounts, end dates, remaining occurrences, and last-processed dates. Its ledger writes, balances and occurrence consumption commit together, including under repeated execution. Monthly days beyond the end of a month clamp to its final day.
+
+The Recurring planner starts with the next midnight UTC run. It shows 30 consecutive daily closes or the remaining dates in a selected month up to a year ahead. A future month carries forward intervening payments and consumes their occurrence limits. The planner uses saved schedules and current cash balances only. It excludes one-time upcoming transactions and review drafts. It assumes accounts stay in their current lock state. Opening a day shows the payments, opening and closing balances, and any stretch below zero through the first nonnegative close in view.
+
+Income and spending stay in their original currencies. Transfers affect both accounts but neither total. Cross-currency transfers require a positive received amount when created or edited. Older transfers with no received amount still follow the scheduler’s original behavior and display a warning. A schedule keeps its transaction or transfer type. When editing, omitted fields retain their saved values and explicit nulls clear optional limits.
 
 Yearly schedules keep their selected month across saves, API execution, client calendars, and MCP projections. Legacy schedules without a saved month fall back to their creation month until edited.
 
