@@ -15,6 +15,7 @@ export interface CreateRecurringScheduleDto {
 }
 
 export interface UpdateRecurringScheduleDto {
+  type?: 'transaction' | 'transfer'
   frequency?: 'daily' | 'weekly' | 'monthly' | 'yearly'
   day_of_week?: number
   day_of_month?: number
@@ -23,8 +24,8 @@ export interface UpdateRecurringScheduleDto {
   to_account_id?: string
   category_id?: string
   amount?: number
-  amount_to?: number
-  description?: string
+  amount_to?: number | null
+  description?: string | null
   is_active?: boolean
   remaining_occurrences?: number | null // Number of times left to process (null = clear/unlimited)
   end_date?: string | null // End date YYYY-MM-DD (null = clear/no end date)
@@ -41,11 +42,11 @@ export interface RecurringScheduleResponseDto {
   to_account_id?: string
   category_id?: string
   amount: number
-  amount_to?: number
-  description?: string
+  amount_to?: number | null
+  description?: string | null
   is_active: boolean
   created_at: number
   last_processed_date?: string
-  remaining_occurrences?: number
-  end_date?: string
+  remaining_occurrences?: number | null
+  end_date?: string | null
 }
