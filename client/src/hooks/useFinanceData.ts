@@ -198,7 +198,8 @@ export function useFinanceData(
   masterCurrency: string,
   { historyEnabled = false, dashboardEnabled = true }: { historyEnabled?: boolean; dashboardEnabled?: boolean } = {}
 ) {
-  const { data: accounts, status: accountsStatus, load: loadAccounts } = useLoadableData<Account[]>([])
+  const { data: { accounts, accountsReadAt }, status: accountsStatus, load: loadAccounts } =
+    useLoadableData<{ accounts: Account[]; accountsReadAt: number }>({ accounts: [], accountsReadAt: 0 })
   const { data: transactions, status: transactionsStatus, load: loadTransactions, invalidate: invalidateTransactions } = useLoadableData<Transaction[]>([])
   const { data: allTransactions, status: historyStatus, load: loadHistory, invalidate: invalidateHistory } = useLoadableData<Transaction[]>([])
   const { data: upcomingTransactions, status: upcomingStatus, load: loadUpcoming } = useLoadableData<Transaction[]>([])
@@ -214,10 +215,12 @@ export function useFinanceData(
 
   const fetchCore = useCallback(async () => {
     setInvestmentRefreshKey(previous => previous + 1)
+    // Keep the request time with its successful snapshot, including across stale reads.
+    const readAt = Date.now()
     const accountsPromise = readArray(`${API_BASE_URL}/accounts`, isAccount)
     accountsRequest.current = accountsPromise
     await Promise.all([
-      loadAccounts(() => accountsPromise),
+      loadAccounts(async () => ({ accounts: await accountsPromise, accountsReadAt: readAt })),
       loadUpcoming(() => readArray(`${API_BASE_URL}/transactions/upcoming`, isTransaction)),
       loadCategories(() => readArray(`${API_BASE_URL}/categories`, isCategory)),
       loadNetWorth(async () => {
@@ -300,6 +303,7 @@ export function useFinanceData(
     investmentLoading: investmentStatus.loading,
     investmentError: investmentStatus.error ? 'Unable to load investment value.' : null,
     accounts,
+    accountsReadAt,
     transactions,
     allTransactions,
     upcomingTransactions,
