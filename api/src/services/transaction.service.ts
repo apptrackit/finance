@@ -119,6 +119,10 @@ export class TransactionService {
     }
 
     this.assertNotSplitLine(oldTx)
+    if (oldTx.schedule_id && ((dto.account_id && dto.account_id !== oldTx.account_id)
+      || (dto.amount != null && Math.sign(dto.amount) !== Math.sign(oldTx.amount)))) {
+      throw AppError.validation('Linked payments must keep their account and direction.')
+    }
 
     if ((oldTx.status || 'posted') === 'cancelled') {
       throw new Error('Cancelled transaction cannot be edited')
@@ -184,7 +188,7 @@ export class TransactionService {
       confirmed_at: newStatus === 'posted' ? (oldTx.confirmed_at ?? now) : null,
       cancelled_at: null, updated_at: now,
     }
-    await this.transactionRepo.cashLedger.commit({ before: [oldTx], after: [next], accounts: [oldAccount, targetAccount], now })
+    await this.transactionRepo.cashLedger.commit({ before: [oldTx], after: [next], accounts: [oldAccount, targetAccount], now, clientDate: today })
     return { ...(await this.transactionRepo.findById(id))!, auditRecorded: true }
   }
 
@@ -380,7 +384,7 @@ export class TransactionService {
       }
       await this.transactionRepo.cashLedger.commit({
         before: linkedTx ? [tx, linkedTx] : [tx], after: [],
-        accounts: linkedAccount ? [account, linkedAccount] : [account], now: Date.now(),
+        accounts: linkedAccount ? [account, linkedAccount] : [account], now: Date.now(), clientDate: today,
       })
       return true
     }
@@ -391,7 +395,7 @@ export class TransactionService {
     return await this.transactionRepo.findUpcoming()
   }
 
-  async confirmTransaction(id: string, today?: string): Promise<TransactionMutationResult> {
+  async confirmTransaction(id: string, today?: string, actual?: {amount:number, expected_updated_at:number}): Promise<TransactionMutationResult> {
     const tx = await this.transactionRepo.findById(id)
 
     if (!tx) {
@@ -400,6 +404,14 @@ export class TransactionService {
 
     this.assertNotSplitLine(tx)
 
+    if (actual) {
+      if (!tx.schedule_id || !tx.occurrence_date || tx.linked_transaction_id || Math.sign(actual.amount) !== Math.sign(tx.amount)) {
+        throw AppError.validation('Enter an amount in the direction of this recurring payment.')
+      }
+      if (tx.status === 'posted' ? actual.amount !== tx.amount : actual.expected_updated_at !== tx.updated_at) {
+        throw new AppError('HISTORY_CHANGED', 'Payment changed. Refresh before confirming.', 409)
+      }
+    }
     if (tx.linked_transaction_id) return this.resolveTransferReview(tx, 'confirm', today)
 
     if ((tx.status || 'posted') === 'posted') {
@@ -423,10 +435,12 @@ export class TransactionService {
     if (account.type === 'investment') throw AppError.validation('Investment posting requires a complete linked trade; this pending cash row cannot be confirmed')
 
     const now = Date.now()
-    const confirmed = await this.transactionRepo.confirmPendingAndApplyBalance(tx, now, effectiveToday)
+    const confirmed = actual
+      ? await this.transactionRepo.confirmPendingAndApplyBalance(tx, now, effectiveToday, actual.amount)
+      : await this.transactionRepo.confirmPendingAndApplyBalance(tx, now, effectiveToday)
 
     const updated = await this.transactionRepo.findById(id)
-    if (!confirmed && updated?.status !== 'posted') {
+    if (!confirmed && (updated?.status !== 'posted' || (actual && actual.amount !== updated.amount))) {
       throw new AppError('HISTORY_CHANGED', 'Pending transaction changed or became protected; refresh before confirming.', 409)
     }
 

@@ -234,3 +234,23 @@ describe('recurring editor', () => {
     expect(screen.getByText('Edit Recurring Schedule')).toBeInTheDocument()
   })
 })
+
+it('lets a new variable bill use only explicitly selected history and shows the median before save', async () => {
+  const fetch = vi.fn(async (input, init?: RequestInit) => Response.json(!init?.method && String(input).includes('candidates') ? [
+    { id: 'one', date: '2026-02-01', amount: -8950, description: 'Studio' },
+    { id: 'two', date: '2026-01-01', amount: -8900, description: 'Studio' },
+  ] : []))
+  vi.stubGlobal('fetch', fetch)
+  render(<RecurringTransactions accounts={accounts} categories={categories} />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Add schedule' }))
+  fireEvent.change(screen.getByLabelText('Account'), { target: { value: 'cash' } })
+  fireEvent.change(screen.getByLabelText('Category'), { target: { value: 'food' } })
+  fireEvent.click(screen.getByRole('switch', { name: 'Confirm each payment' }))
+  fireEvent.click(button('Link past payments'))
+  for (const box of await screen.findAllByRole('checkbox')) fireEvent.click(box)
+  expect(screen.getByText('≈ 8 925 HUF')).toBeInTheDocument()
+  fireEvent.click(button('Create Schedule'))
+  await waitFor(() => expect(fetch.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true))
+  const payload = fetch.mock.calls.find(([, init]) => init?.method === 'POST')![1]?.body
+  expect(JSON.parse(String(payload))).toMatchObject({ amount: -8925, estimate_method: 'median', history_ids: ['one', 'two'] })
+})

@@ -71,7 +71,7 @@ import { logger } from './utils/logger'
 // Validators
 import { UpdateNavigationSettingsSchema } from './validators/settings.validator'
 import { CreateAccountSchema, UpdateAccountSchema } from './validators/account.validator'
-import { CreateTransactionSchema, UpdateTransactionSchema } from './validators/transaction.validator'
+import { ConfirmAmountSchema, CreateTransactionSchema, UpdateTransactionSchema } from './validators/transaction.validator'
 import { SaveSplitSchema, UpdateSplitSchema } from './validators/transaction-split.validator'
 import { CreateCategorySchema, UpdateCategorySchema } from './validators/category.validator'
 import { CreateTransferSchema } from './validators/transfer.validator'
@@ -241,6 +241,7 @@ app.put('/transactions/splits/:id', validateBody(UpdateSplitSchema), (c) => getC
 app.delete('/transactions/splits/:id', (c) => getControllers(c).transactionSplitController.delete(c))
 app.post('/transactions/splits/:id/confirm', (c) => getControllers(c).transactionSplitController.confirm(c))
 app.post('/transactions/splits/:id/decline', (c) => getControllers(c).transactionSplitController.decline(c))
+app.post('/transactions/:id/confirm-amount', validateBody(ConfirmAmountSchema), (c) => getControllers(c).transactionController.confirm(c))
 app.post('/transactions/:id/confirm', (c) => getControllers(c).transactionController.confirm(c))
 app.post('/transactions/:id/decline', (c) => getControllers(c).transactionController.decline(c))
 app.put('/transactions/:id', validateBody(UpdateTransactionSchema), (c) => getControllers(c).transactionController.update(c))
@@ -291,6 +292,8 @@ app.get('/market/chart', (c) => getControllers(c).marketDataController.chart(c))
 
 // Recurring Schedules
 app.get('/recurring-schedules', (c) => getControllers(c).recurringScheduleController.getAll(c))
+app.get('/recurring-schedules/candidates', (c) => getControllers(c).recurringScheduleController.candidates(c))
+app.get('/recurring-schedules/:id/history', (c) => getControllers(c).recurringScheduleController.history(c))
 app.get('/recurring-schedules/:id', (c) => getControllers(c).recurringScheduleController.getById(c))
 app.post('/recurring-schedules', validateBody(CreateRecurringScheduleSchema), (c) => getControllers(c).recurringScheduleController.create(c))
 app.put('/recurring-schedules/:id', validateBody(UpdateRecurringScheduleSchema), (c) => getControllers(c).recurringScheduleController.update(c))

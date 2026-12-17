@@ -72,9 +72,15 @@ Ordinary cash writes, pending confirmation, linked cash-transfer edits/deletions
 
 ### Recurring schedules
 
-The API Worker runs recurring processing using the configured daily cron (`0 0 * * *`, midnight UTC). It creates posted transactions and updates balances for eligible schedules, respecting locks, archived accounts, end dates, remaining occurrences, and last-processed dates. Its ledger writes, balances and occurrence consumption commit together, including under repeated execution. Monthly days beyond the end of a month clamp to its final day.
+The API Worker runs recurring processing using the configured daily cron (`0 0 * * *`, midnight UTC). For automatic schedules it creates posted transactions and updates balances, respecting locks, archived accounts, end dates, remaining occurrences, and last-processed dates. Its ledger writes, balances and occurrence consumption commit together, including under repeated execution. Monthly days beyond the end of a month clamp to its final day.
 
-The Recurring planner starts with the next midnight UTC run. It shows 30 consecutive daily closes or the remaining dates in a selected month up to a year ahead. A future month carries forward intervening payments and consumes their occurrence limits. The planner uses saved schedules and current cash balances only. It excludes one-time upcoming transactions and review drafts. It assumes accounts stay in their current lock state. Opening a day shows the payments, opening and closing balances, and any stretch below zero through the first nonnegative close in view.
+For bills and paychecks that vary, turn on **Confirm each payment**. Enter an estimate in the cash account currency or link past payments when creating the rule. Choose the median of up to six recent posted payments (default), the most recent amount, or a fixed estimate. A starting estimate fills gaps until there is history. The schedule keeps the chosen calendar dates, including weekends.
+
+The next occurrence appears in Dashboard **Upcoming**. On the local due date, enter the actual amount in **Needs review** and confirm, or skip that occurrence. Edit the individual payment date if it arrived early. A missed payment stays available independently. Only confirmation changes the balance. **Schedules → Payment history** compares the amount paid or received with the estimate. Linked past payments show a dash for the missing estimate.
+
+Queueing claims the original calendar date and consumes one run. Remaining runs refer to future, unqueued occurrences. Pausing, editing or deleting a rule leaves queued payments available on Dashboard. New confirmations refresh untouched future estimates, leaving overdue payments alone. A locked account cannot queue or confirm payments.
+
+The Recurring planner starts with the next midnight UTC run. It shows 30 consecutive daily closes or the remaining dates in a selected month up to a year ahead. A future month carries forward intervening payments and consumes their occurrence limits. The planner combines saved schedules, their queued future payments and current cash balances. It excludes one-time upcoming transactions and review drafts. It assumes accounts stay in their current lock state. Opening a day shows the payments, opening and closing balances, and any stretch below zero through the first nonnegative close in view.
 
 Income and spending stay in their original currencies. Transfers affect both accounts but neither total. Cross-currency transfers require a positive received amount when created or edited. Older transfers with no received amount still follow the scheduler’s original behavior and display a warning. A schedule keeps its transaction or transfer type. When editing, omitted fields retain their saved values and explicit nulls clear optional limits.
 
@@ -410,6 +416,8 @@ All ordinary requests, including `/` and `/version`, require an exact `Origin` a
 | GET | `/market/search` | Search market symbols |
 | GET | `/market/quote` | Fetch a market quote |
 | GET | `/market/chart` | Fetch market price history |
+| GET | `/recurring-schedules/candidates`, `/recurring-schedules/:id/history` | Eligible past payments and paginated confirmed history |
+| POST | `/transactions/:id/confirm-amount` | Confirm a due recurring payment with a signed amount and expected update timestamp |
 | GET, POST | `/recurring-schedules` | List or create recurring schedules |
 | GET, PUT, DELETE | `/recurring-schedules/:id` | Read, update, or delete a schedule |
 | GET, PUT | `/settings/navigation` | Read or save navigation visibility |

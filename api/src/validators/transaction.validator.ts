@@ -1,5 +1,10 @@
 import { z } from 'zod'
 
+export const ConfirmAmountSchema = z.object({
+  amount: z.number().finite().refine(value => value !== 0),
+  expected_updated_at: z.number().int().nonnegative(),
+}).strict()
+
 const dateRegex = /^\d{4}-\d{2}-\d{2}$/
 
 export const CreateTransactionSchema = z.object({

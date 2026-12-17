@@ -239,12 +239,12 @@ export class TransactionRepository {
     return results.map(r => TransactionRepository.mapRow(r))
   }
 
-  async confirmPendingAndApplyBalance(transaction: Transaction, now: number, today: string): Promise<boolean> {
+  async confirmPendingAndApplyBalance(transaction: Transaction, now: number, today: string, amount = transaction.amount): Promise<boolean> {
     if (transaction.status !== 'pending' || transaction.linked_transaction_id || transaction.date > today) return false
     const account = await new AccountRepository(this.db).findById(transaction.account_id)
     if (!account || account.type === 'investment') return false
     try {
-      await this.cashLedger.commit({ before:[transaction], after:[{...transaction,status:'posted',confirmed_at:now,cancelled_at:null,updated_at:now}], accounts:[account], now })
+      await this.cashLedger.commit({ before:[transaction], after:[{...transaction,amount,status:'posted',confirmed_at:now,cancelled_at:null,updated_at:now}], accounts:[account], now, clientDate:today })
       return true
     } catch(error) {
       if (error instanceof AppError && error.code === 'HISTORY_CHANGED') return false

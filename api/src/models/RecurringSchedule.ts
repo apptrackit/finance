@@ -1,6 +1,8 @@
 export interface RecurringSchedule {
   id: string
+  estimate?: number
   type: 'transaction' | 'transfer'
+  estimate_method?: 'median' | 'last' | 'fixed' | null
   frequency: 'daily' | 'weekly' | 'monthly' | 'yearly'
   day_of_week?: number // 0-6 for weekly (0 = Sunday)
   day_of_month?: number // 1-31 for monthly and yearly

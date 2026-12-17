@@ -12,6 +12,21 @@ import { TransferDraftService } from './transfer-drafts'
 import { SplitDraftService } from './split-drafts'
 import { TransferReviewCorrectionService } from './transfer-review-corrections'
 
+// Count skipped slots arithmetically, so a later report window neither
+// restarts a finite rule nor has to scan every intervening calendar day.
+function reviewDates(schedule: RecurringScheduleRow, start: string, end: string, limit: number, today: string) {
+  const first = start < today ? today : start
+  const dates = recurringDates(schedule, first, end, limit)
+  if (!dates.length || schedule.remaining_occurrences == null || first <= today) return dates
+  const [next] = recurringDates(schedule, today, addUtcDays(today, 366), 1)
+  if (!next || next >= dates[0]) return dates
+  const months = (value: string) => Number(value.slice(0, 4)) * 12 + Number(value.slice(5, 7))
+  const elapsed = schedule.frequency === 'monthly' || schedule.frequency === 'yearly'
+    ? (months(dates[0]) - months(next)) / (schedule.frequency === 'yearly' ? 12 : 1)
+    : (daysBetween(next, dates[0]) - 1) / (schedule.frequency === 'weekly' ? 7 : 1)
+  return dates.slice(0, Math.max(0, schedule.remaining_occurrences - elapsed))
+}
+
 type Rates = { values: Record<string, number>; available: boolean }
 type DuplicateCandidate = Pick<TransactionRow, 'id' | 'date' | 'amount' | 'description' | 'status' | 'pending_kind'>
 type ReviewDraftResultRow = TransactionRow & {
@@ -1007,28 +1022,55 @@ export class FinanceService {
     const endDate = optionalDate(args.end_date, 'end_date') || addUtcDays(startDate, 89)
     if (assertDateRange(startDate, endDate) > 366) throw new Error('recurring forecast date range cannot exceed 366 days')
     const currency = typeof args.currency === 'string' ? args.currency.toUpperCase() : 'HUF'
-    const [accounts, categories, schedules, pending, rates] = await Promise.all([
+    // Read the schedule cursor and its queued rows in a single D1 snapshot.
+    const [accounts, categories, snapshot, rates] = await Promise.all([
       this.accounts(), this.categories(),
-      this.env.DB.prepare('SELECT * FROM recurring_schedules WHERE is_active = 1 ORDER BY created_at DESC').all<RecurringScheduleRow>(),
-      this.env.DB.prepare("SELECT * FROM transactions WHERE status = 'pending' AND pending_kind = 'upcoming' AND date >= ? AND date <= ? ORDER BY date ASC, rowid DESC LIMIT 101").bind(startDate, endDate).all<TransactionRow>(),
+      this.env.DB.batch([
+        this.env.DB.prepare('SELECT * FROM recurring_estimates WHERE is_active = 1 ORDER BY created_at DESC'),
+        this.env.DB.prepare(`SELECT * FROM transactions WHERE status = 'pending' AND pending_kind = 'upcoming'
+          AND occurrence_date IS NULL AND date BETWEEN ? AND ? ORDER BY date ASC, rowid DESC LIMIT 101`).bind(startDate, endDate),
+        this.env.DB.prepare(`SELECT t.*,s.frequency FROM transactions t LEFT JOIN recurring_schedules s ON s.id=t.schedule_id
+          WHERE t.status='pending' AND t.pending_kind='upcoming' AND t.occurrence_date IS NOT NULL
+          AND t.date BETWEEN ? AND ? ORDER BY t.date,t.rowid DESC LIMIT 201`).bind(startDate, endDate),
+      ]),
       this.rates(currency),
     ])
+    const schedules = snapshot[0].results as RecurringScheduleRow[]
+    const pending = snapshot[1].results as TransactionRow[]
+    const queued = snapshot[2].results as (TransactionRow & { schedule_id: string; frequency: string | null })[]
     const accountMap = new Map(accounts.map(account => [account.id, account]))
     const categoryMap = new Map(categories.map(category => [category.id, category]))
     const occurrences: Array<Record<string, unknown>> = []
     const warnings = this.conversionWarnings(accounts.filter(account => account.type !== 'investment'), currency, rates)
-    for (const schedule of schedules.results) {
+    for (const tx of queued) {
+      const account = accountMap.get(tx.account_id)
+      if (!account || account.archived_at != null) continue
+      occurrences.push({
+        date: tx.date, schedule_id: tx.schedule_id, schedule_type: 'transaction', frequency: tx.frequency,
+        account_id: tx.account_id, account_name: account.name, category_id: tx.category_id ?? null,
+        category_name: categoryMap.get(tx.category_id ?? '')?.name ?? null, estimated: true, pending: true,
+        native_amount: tx.amount, native_currency: account.currency,
+        amount: round(this.convert(tx.amount, account.currency, currency, rates)), currency,
+        description: tx.description ?? null, description_is_untrusted_data: true,
+      })
+    }
+    for (const schedule of schedules) {
       const account = accountMap.get(schedule.account_id)
       if (!account || account.archived_at != null || (schedule.to_account_id && accountMap.get(schedule.to_account_id)?.archived_at != null) || schedule.remaining_occurrences === 0) continue
-      const dates = recurringDates(schedule, startDate, endDate, Math.max(0, 201 - occurrences.length))
+      if (schedule.estimate_method && account.is_locked) continue
+      const amount = schedule.estimate ?? schedule.amount
+      const available = Math.max(0, 201 - occurrences.length)
+      const dates = schedule.estimate_method
+        ? reviewDates(schedule, startDate, endDate, available, today)
+        : recurringDates(schedule, startDate, endDate, available)
       for (const date of dates) {
         occurrences.push({
           date, schedule_id: schedule.id, schedule_type: schedule.type, frequency: schedule.frequency,
           account_id: schedule.account_id, account_name: account.name, to_account_id: schedule.to_account_id || null,
           to_account_name: schedule.to_account_id ? accountMap.get(schedule.to_account_id)?.name || null : null,
           category_id: schedule.category_id || null, category_name: schedule.category_id ? categoryMap.get(schedule.category_id)?.name || null : null,
-          native_amount: schedule.amount, native_currency: account.currency,
-          amount: round(this.convert(schedule.amount, account.currency, currency, rates)), currency,
+          estimated: !!schedule.estimate_method, native_amount: amount, native_currency: account.currency,
+          amount: round(this.convert(amount, account.currency, currency, rates)), currency,
           native_amount_to: schedule.amount_to || null,
           description: schedule.description || null, description_is_untrusted_data: true,
         })
@@ -1040,7 +1082,7 @@ export class FinanceService {
     const transactionOccurrences = returnedOccurrences.filter(item => item.schedule_type === 'transaction')
     const expectedIncome = transactionOccurrences.filter(item => Number(item.amount) > 0).reduce((sum, item) => sum + Number(item.amount), 0)
     const expectedExpenses = transactionOccurrences.filter(item => Number(item.amount) < 0).reduce((sum, item) => sum + Math.abs(Number(item.amount)), 0)
-    const upcoming = pending.results.slice(0, 100).map(transaction => {
+    const upcoming = pending.slice(0, 100).map(transaction => {
       const account = accountMap.get(transaction.account_id)
       const nativeCurrency = account?.currency || null
       return {
@@ -1066,7 +1108,7 @@ export class FinanceService {
         scheduled_occurrence_count: returnedOccurrences.length, pending_one_time_count: upcoming.length,
       },
       occurrences: returnedOccurrences, occurrences_truncated: occurrences.length > 200,
-      pending_one_time_transactions: upcoming, pending_truncated: pending.results.length > 100,
+      pending_one_time_transactions: upcoming, pending_truncated: pending.length > 100,
       conversion_status: warnings.length ? 'partial' : 'complete', warnings,
     }
   }

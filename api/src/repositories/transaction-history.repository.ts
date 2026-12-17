@@ -8,7 +8,8 @@ type HistoryRow = HistoryPosition & { payload: string }
 // Column names are fixed application constants, never request input.
 const cashColumns = ['id', 'account_id', 'category_id', 'amount', 'description', 'date',
   'linked_transaction_id', 'exclude_from_estimate', 'status', 'pending_kind', 'review_source',
-  'review_batch_id', 'review_flags', 'confirmed_at', 'cancelled_at', 'created_at', 'updated_at', 'split_id']
+  'review_batch_id', 'review_flags', 'confirmed_at', 'cancelled_at', 'created_at', 'updated_at', 'split_id',
+  'schedule_id', 'occurrence_date', 'estimated_amount']
 const investmentColumns = ['id', 'account_id', 'type', 'quantity', 'price', 'total_amount', 'date', 'notes', 'created_at', 'linked_transaction_id', 'execution_currency', 'gross_amount', 'fee_amount', 'fee_currency', 'fee_status', 'cash_amount', 'cash_currency', 'effective_order', 'trade_version', 'asset_event']
 const jsonColumns = (columns: string[]) => columns.map(column => `'${column}', t.${column}`).join(', ')
 const cashJson = `${jsonColumns(cashColumns)}, 'split_description', (SELECT s.description FROM transaction_splits s WHERE s.id = t.split_id)`

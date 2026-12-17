@@ -364,6 +364,26 @@ describe('dashboard transaction presentation', () => {
     expect(screen.queryByRole('button', { name: 'Decline transfer review draft' })).not.toBeInTheDocument()
   })
 
+  it('previews the actual amount and retains the draft on a failed recurring confirmation', async () => {
+    const user = userEvent.setup()
+    vi.mocked(apiFetch).mockReset().mockRejectedValue(new Error('Please retry'))
+    renderTransfers({ transactions: [], upcomingTransactions: [{
+      id: 'bill', account_id: 'source', amount: -500, estimated_amount: -500, updated_at: 17,
+      date: '2020-01-01', occurrence_date: '2020-01-01', description: 'Studio', pending_kind: 'upcoming',
+    }] })
+    const actual = screen.getByLabelText('Actual amount for Studio')
+    expect(actual).toHaveValue('500')
+    await user.clear(actual)
+    expect(screen.getByRole('button', { name: 'Confirm recurring payment' })).toBeDisabled()
+    await user.type(actual, '510')
+    expect(screen.getByRole('region', { name: 'Confirmation balance preview' })).toHaveTextContent('900 HUF → 390 HUF')
+    await user.click(screen.getByRole('button', { name: 'Confirm recurring payment' }))
+    expect(apiFetch).toHaveBeenCalledWith('/api/transactions/bill/confirm-amount', expect.objectContaining({
+      method: 'POST', body: JSON.stringify({ amount: -510, expected_updated_at: 17 }),
+    }))
+    expect(actual).toHaveValue('510')
+  })
+
   it('expands upcoming items without offering early confirmation', async () => {
     const user = userEvent.setup()
     renderTransfers({ transactions: [], upcomingTransactions: [{ id: 'future', account_id: 'source', amount: -700, date: '2099-01-01', description: 'Future bill', pending_kind: 'upcoming' }] })

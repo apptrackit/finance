@@ -84,7 +84,7 @@ Archived accounts remain in dimensions and account summaries with `archived_at` 
 | `get_flow_breakdown` | Income or spending grouped by category, account, week, or month |
 | `get_cashflow_trend` | Posted cash-flow series with optional pending projections kept separate |
 | `get_balance_trend` | Reconstructed historical cash and non-investment net-worth series |
-| `get_recurring_forecast` | Recurring occurrences and one-time pending transactions |
+| `get_recurring_forecast` | Recurring occurrences and one-time pending transactions. Queued recurring payments appear once under occurrences with pending and estimated flags. Later dates use the rule estimate. |
 | `get_portfolio` | Holdings, live valuation, allocation, cost basis, and gain/loss coverage |
 | `get_investment_activity` | Paginated investment buys and sells |
 

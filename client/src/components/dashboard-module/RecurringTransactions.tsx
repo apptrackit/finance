@@ -4,7 +4,7 @@ import { addUtcDays, isoDate } from '../../../../shared/recurring-dates'
 import { API_BASE_URL, apiFetch } from '../../config'
 import { useAlert } from '../../context/AlertContext'
 import { usePrivacy } from '../../context/PrivacyContext'
-import type { Category } from '../../hooks/useFinanceData'
+import type { Category, Transaction } from '../../hooks/useFinanceData'
 import { useLoadableData } from '../../hooks/useLoadableData'
 import { cn } from '../../lib/utils'
 import { Button } from '../common/button'
@@ -32,9 +32,11 @@ async function readSchedules(): Promise<RecurringSchedule[]> {
 }
 
 export function RecurringTransactions({
-  accounts, categories, dataLoading = false, addRequest, editScheduleId, requestKey = '', refreshAfter,
+  accounts, categories, upcoming, onChanged, dataLoading = false, addRequest, editScheduleId, requestKey = '', refreshAfter,
 }: {
   accounts: PlannerAccount[]
+  upcoming?: Transaction[]
+  onChanged?: () => void
   categories: Category[]
   dataLoading?: boolean
   addRequest?: boolean
@@ -60,7 +62,7 @@ export function RecurringTransactions({
   const disabled = !!busy || status.loading || status.error
   // The only automatic run for the current UTC date has already passed.
   const nextRun = addUtcDays(isoDate(new Date()), 1)
-  const plan = useMemo(() => recurringPlan(schedules, accounts, nextRun, month), [schedules, accounts, nextRun, month])
+  const plan = useMemo(() => recurringPlan(schedules, accounts, nextRun, month, upcoming), [schedules, accounts, nextRun, month, upcoming])
 
   useEffect(() => { void refresh() }, [refresh, refreshAfter])
 
@@ -81,7 +83,7 @@ export function RecurringTransactions({
     if (disabled) return
     if (action === 'delete' && !await confirm({
       title: 'Delete recurring schedule?',
-      message: `This stops future payments for ${schedule.description || 'this schedule'}. Posted transactions will stay in your history.`,
+      message: `This stops future payments for ${schedule.description || 'this schedule'}. Posted transactions will stay in your history.${schedule.estimate_method ? " Already queued payments stay in Upcoming until you skip or confirm them." : ""}`,
       confirmText: 'Delete', cancelText: 'Cancel',
     })) return
     setBusy(schedule.id)
@@ -93,6 +95,7 @@ export function RecurringTransactions({
       })
       const verb = action === 'delete' ? 'deleted' : schedule.is_active ? 'paused' : 'resumed'
       setNotice(`Schedule ${verb}`)
+      onChanged?.()
       await refresh()
     } catch (error) {
       showAlert({ type: 'error', message: error instanceof Error ? error.message : 'Could not change schedule.' })
@@ -146,6 +149,7 @@ export function RecurringTransactions({
       onClose={() => setEditor(undefined)} onSaved={() => {
         setNotice(editor ? 'Schedule updated' : 'Schedule created')
         setEditor(undefined)
+        onChanged?.()
         void refresh()
       }} />}
   </>
