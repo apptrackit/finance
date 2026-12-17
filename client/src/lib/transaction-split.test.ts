@@ -33,6 +33,24 @@ describe('resolveSplit', () => {
     expect(resolveSplit('100', [line('food', '', true), line('home', '40')], false).amounts).toEqual([0, 40])
   })
 
+  it('keeps the automatic remainder and submitted amounts exact below a cent', () => {
+    const lines = [line('a', '', true), line('b', '4,004')]
+    const result = resolveSplit('10', lines)
+    expect(result).toMatchObject({ valid: true, amounts: [5.996, 4.004], remainder: 0 })
+    expect(toSplitPayloadLines(lines, result, 'expense').map(item => item.amount)).toEqual([-5.996, -4.004])
+    expect(resolveSplit('', [line('a', '1.00001'), line('b', '0.01')])).toMatchObject({ total: 1.01001, valid: true })
+    expect(resolveSplit('10', [line('a', '6'), lines[1]])).toMatchObject({ remainder: -0.004, valid: false })
+    expect(resolveSplit('10', [line('a', '5.995'), lines[1]])).toMatchObject({ remainder: 0.001, valid: false })
+  })
+
+  it('blocks incomplete totals and values which cannot be recorded exactly', () => {
+    const lines = [line('a', '1'), line('b', '1')]
+    for (const draft of ['0', '.', '1.2.3']) expect(resolveSplit(draft, lines).valid).toBe(false)
+    expect(resolveSplit('', [line('a', '1'), line('b', '0.00000000000000001')])).toMatchObject({ valid: false, problem: 'precision' })
+    expect(resolveSplit('2.00000000000000001', lines)).toMatchObject({ valid: false, problem: 'precision' })
+    expect(resolveSplit(' 0 002,000', lines).valid).toBe(true)
+  })
+
   it('rounds away floating point tails', () => {
     expect(resolveSplit('0.3', [line('a', '0.1'), line('b', '0.2')])).toMatchObject({ remainder: 0, valid: true })
   })
@@ -43,6 +61,17 @@ describe('line editing', () => {
     const lines = splitEqually(100, [line('a', ''), line('b', ''), line('c', '')])
     expect(lines.map(item => item.amount)).toEqual(['33.33', '33.33', '33.34'])
     expect(lines.every(item => !item.auto)).toBe(true)
+  })
+
+  it.each([
+    [0.06, ['0.01', '0.01', '0.02', '0.02']],
+    [0.01, ['0.003', '0.003', '0.004']],
+    [10.001, ['5', '5.001']],
+    [0.00000009, ['0.00000004', '0.00000005']],
+  ] as const)('conserves %s across positive equal shares', (total, expected) => {
+    const lines = splitEqually(total, expected.map(() => line('a', '')))
+    expect(lines.map(item => item.amount)).toEqual(expected)
+    expect(resolveSplit('', lines)).toMatchObject({ valid: true, total })
   })
 
   it('editing the first line turns off its automatic rest', () => {

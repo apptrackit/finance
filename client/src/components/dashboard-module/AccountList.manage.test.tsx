@@ -148,10 +148,11 @@ describe('dedicated account management', () => {
       splitTransactions: [{ amount: 125.5, description: 'Cash count', category_id: '' }] })
   })
 
-  it('records a split adjustment as one guarded split before saving the account', async () => {
+  it.each([false, true])('saves a split and the account in one request, including after a retry (%s)', async retry => {
+    let rejected = retry
     fetchMock.mockImplementation(async (input, options) => {
       if (String(input).includes('open.er-api')) return Response.json({ rates: { USD: 1, HUF: 360 } })
-      if (options?.method && options.method !== 'GET') return Response.json({})
+      if (options?.method && options.method !== 'GET') return rejected ? Response.json({ error: 'Split rejected' }, { status: 409 }) : Response.json({})
       if (String(input).endsWith('/categories')) return Response.json([
         { id: 'salary', name: 'Salary', icon: '💼', type: 'income' }, { id: 'refund', name: 'Refunds', icon: '↩️', type: 'income' }])
       return Response.json([])
@@ -166,18 +167,32 @@ describe('dedicated account management', () => {
     fireEvent.change(within(composer).getByLabelText('Category for line 1'), { target: { value: 'salary' } })
     fireEvent.change(within(composer).getByLabelText('Category for line 2'), { target: { value: 'refund' } })
     fireEvent.change(within(composer).getByLabelText('Amount for line 2'), { target: { value: '30' } })
-    fireEvent.click(within(composer).getByRole('button', { name: 'Save 2 and update balance' }))
+    const save = within(composer).getByRole('button', { name: 'Save 2 and update balance' })
+    if (retry) {
+      fireEvent.click(save)
+      await waitFor(() => expect(within(composer).getByRole('alert')).toHaveTextContent('Split rejected'))
+      expect(refresh).not.toHaveBeenCalled()
+      expect(within(composer).getByLabelText('Amount for line 1')).toHaveValue('70')
+      expect(within(composer).getByLabelText('Amount for line 2')).toHaveValue('30')
+      expect(fetchMock.mock.calls.filter(([, options]) => options?.method === 'PUT')).toHaveLength(1)
+      rejected = false
+      fetchMock.mockClear()
+    }
+    fireEvent.click(save)
     await waitFor(() => expect(refresh).toHaveBeenCalledOnce())
     const writes = fetchMock.mock.calls.filter(([, options]) => options?.method === 'PUT' || options?.method === 'POST')
-    expect(writes.map(([url, options]) => `${options?.method} ${String(url).replace(/^.*\/api/, '')}`)).toEqual([
-      expect.stringMatching(/^POST .*\/transactions\/splits$/), expect.stringMatching(/^PUT .*\/accounts\/active$/)])
+    expect(writes).toHaveLength(1)
+    expect(String(writes[0][0])).toMatch(/\/accounts\/active$/)
+    expect(writes[0][1]?.method).toBe('PUT')
     expect(JSON.parse(String(writes[0][1]?.body))).toMatchObject({
-      account_id: 'active', balance_adjustment: { expected_balance: 0, new_balance: 100 },
-      lines: [{ category_id: 'salary', amount: 70 }, { category_id: 'refund', amount: 30 }] })
-    expect(JSON.parse(String(writes[1][1]?.body))).toMatchObject({ balance: 100, adjustWithTransaction: false })
+      expected_balance: 0, balance: 100, adjustWithTransaction: 'split',
+      adjustment_split: {
+        lines: [{ category_id: 'salary', amount: 70 }, { category_id: 'refund', amount: 30 }],
+      },
+    })
   })
 
-  it('keeps the composer open with the error when the guarded split is rejected', async () => {
+  it('keeps the composer open with the error when the single adjustment is rejected', async () => {
     open()
     fireEvent.click(screen.getByRole('button', { name: 'Edit Everyday' }))
     fireEvent.change(screen.getByLabelText('Balance'), { target: { value: '100' } })

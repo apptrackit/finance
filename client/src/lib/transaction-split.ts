@@ -1,4 +1,5 @@
-import { formatCalculatedAmount, parseAmount } from './amount'
+import { addDecimal } from '../../../shared/decimal-balance'
+import { expandScientificNotation, formatAmount, normalizeAmountDraft, parseAmount } from './amount'
 
 /** One editable line of a split. Amounts are string drafts so grouping and decimal commas survive typing. */
 export type SplitLineDraft = {
@@ -20,12 +21,12 @@ export type SplitResolution = {
   remainder: number
   valid: boolean
   /** What the primary button should ask for while the split is incomplete. */
-  problem: 'amounts' | 'assign' | 'category' | null
+  problem: 'amounts' | 'assign' | 'category' | 'precision' | null
 }
 
 export const MIN_SPLIT_LINES = 2
 export const MAX_SPLIT_LINES = 50
-const cents = (value: number) => Math.round(value * 100) / 100
+export const SPLIT_PRECISION_ERROR = 'These amounts cannot be recorded exactly. Use fewer digits.'
 
 export function newSplitLine(category_id = '', amount = '', auto = false): SplitLineDraft {
   return { id: crypto.randomUUID(), category_id, note: '', amount, auto }
@@ -36,36 +37,58 @@ export function startSplit(category_id: string): SplitLineDraft[] {
   return [newSplitLine(category_id, '', true), newSplitLine()]
 }
 
-export function resolveSplit(totalDraft: string, lines: SplitLineDraft[], remainderLine = true): SplitResolution {
-  const typedTotal = parseAmount(totalDraft, { allowNegative: false })
-  const fixed = typedTotal !== null && typedTotal > 0
-  const total = fixed ? typedTotal : 0
-  const amounts = lines.map(line => parseAmount(line.amount, { allowNegative: false }) ?? 0)
-  if (remainderLine && fixed && lines[0]?.auto) {
-    amounts[0] = Math.max(0, cents(total - amounts.slice(1).reduce((sum, value) => sum + value, 0)))
-  }
-  const sum = cents(amounts.reduce((acc, value) => acc + value, 0))
-  const remainder = fixed ? cents(total - sum) : 0
-  const allCategorised = lines.every(line => line.category_id)
-  const allPositive = amounts.every(value => value > 0)
-  const complete = fixed ? remainder === 0 : sum > 0
-  const valid = lines.length >= MIN_SPLIT_LINES && allCategorised && allPositive && complete
-  const problem = valid ? null
-    : !fixed && sum === 0 ? 'amounts'
-    : !allPositive || remainder !== 0 ? 'assign'
-    : 'category'
-  return { amounts, total: fixed ? total : sum, fixed, remainder, valid, problem }
+// A Number can silently lose digits before the decimal ledger sees the value.
+function readAmount(draft: string) {
+  const value = parseAmount(draft, { allowNegative: false })
+  if (value === null) return 0
+  const raw = normalizeAmountDraft(draft)!.replace(/ /g, '')
+  const [whole, fraction = ''] = raw.split('.')
+  const digits = fraction.replace(/0+$/, '')
+  const canonical = (whole.replace(/^0+/, '') || '0') + (digits ? '.' + digits : '')
+  if (expandScientificNotation(value) !== canonical) throw new RangeError('Unsupported split precision')
+  return value
 }
 
-/** Divide a total over the lines; the last line takes the rounding difference. */
+export function resolveSplit(totalDraft: string, lines: SplitLineDraft[], remainderLine = true): SplitResolution {
+  const fixed = totalDraft.trim() !== ''
+  const amounts = lines.map(() => 0)
+  let total = 0, sum = 0, remainder = 0
+  try {
+    total = readAmount(totalDraft)
+    const auto = remainderLine && fixed && lines[0]?.auto
+    for (const [index, line] of lines.entries()) {
+      if (!auto || index !== 0) amounts[index] = readAmount(line.amount)
+    }
+    if (auto) amounts[0] = Math.max(0, addDecimal(total, ...amounts.slice(1).map(value => -value)))
+    sum = addDecimal(...amounts)
+    if (fixed) remainder = addDecimal(total, -sum)
+  } catch {
+    return { amounts, total, fixed, remainder: 0, valid: false, problem: 'precision' }
+  }
+  const problem = (fixed && total <= 0) || (!fixed && sum === 0) ? 'amounts'
+    : lines.length < MIN_SPLIT_LINES || amounts.some(value => value <= 0) || remainder !== 0 ? 'assign'
+    : lines.some(line => !line.category_id) ? 'category' : null
+  return { amounts, total: fixed ? total : sum, fixed, remainder, valid: problem === null, problem }
+}
+
+/** Divide in exact decimal units. Give each extra unit to a different line,
+ * keeping the usual cent precision unless the total requires more digits. */
 export function splitEqually(total: number, lines: SplitLineDraft[]): SplitLineDraft[] {
-  if (lines.length === 0) return lines
-  const share = cents(total / lines.length)
-  let allocated = 0
+  if (!lines.length || !Number.isFinite(total) || total <= 0) return lines
+  const [whole, fraction = ''] = expandScientificNotation(total).split('.')
+  const count = BigInt(lines.length)
+  let scale = Math.max(2, fraction.length)
+  let units = BigInt(whole + fraction.padEnd(scale, '0'))
+  while (units < count) {
+    units *= 10n
+    scale++
+  }
+  const share = units / count
+  const firstExtra = lines.length - Number(units % count)
   return lines.map((line, index) => {
-    const value = index === lines.length - 1 ? cents(total - allocated) : share
-    allocated = cents(allocated + value)
-    return { ...line, amount: formatCalculatedAmount(value, { maximumFractionDigits: 2 }), auto: false }
+    const digits = String(share + (index >= firstExtra ? 1n : 0n)).padStart(scale + 1, '0')
+    const amount = (digits.slice(0, -scale) + '.' + digits.slice(-scale)).replace(/\.?0+$/, '')
+    return { ...line, amount: formatAmount(amount), auto: false }
   })
 }
 

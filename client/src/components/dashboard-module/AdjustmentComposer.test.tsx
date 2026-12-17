@@ -52,6 +52,21 @@ describe('AdjustmentComposer', () => {
       lines: [{ category_id: 'groceries', amount: -37250, note: null }, { category_id: 'household', amount: -11350, note: null }] }))
   })
 
+  it('keeps a sub-cent balance correction through the preview and save', async () => {
+    const user = userEvent.setup()
+    const { onSave } = setup({ oldBalance: 13.005000001, newBalance: 3.001 })
+    const form = within(screen.getByRole('dialog'))
+    await user.click(form.getByRole('button', { name: 'Split into categories' }))
+    await user.selectOptions(form.getByLabelText('Category for line 1'), 'groceries')
+    await user.selectOptions(form.getByLabelText('Category for line 2'), 'household')
+    await user.type(form.getByLabelText('Amount for line 2'), '4,004')
+    expect(form.getByLabelText('Amount for line 1')).toHaveValue('6.000000001')
+    await user.click(form.getByRole('button', { name: 'Save 2 and update balance' }))
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({
+      lines: [expect.objectContaining({ amount: -6.000000001 }), expect.objectContaining({ amount: -4.004 })],
+    }))
+  })
+
   it('uses income categories and positive lines for a balance increase', async () => {
     const user = userEvent.setup()
     const { onSave } = setup({ oldBalance: 100, newBalance: 350 })

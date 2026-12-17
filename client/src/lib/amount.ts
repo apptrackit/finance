@@ -136,6 +136,15 @@ export function sumAmounts(values: readonly number[]): number {
   }
 }
 
+// A correction must use the same decimal difference the ledger can commit.
+export function balanceDifference(next: number, previous: number): number | null {
+  try {
+    return addDecimal(next, -previous)
+  } catch {
+    return null
+  }
+}
+
 /** Strictly parse an editable amount, returning null for incomplete/invalid drafts. */
 export function parseAmount(
   value: string,

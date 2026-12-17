@@ -3,10 +3,11 @@ import { Button } from '../common/button'
 import { Input } from '../common/input'
 import { Select } from '../common/select'
 import { AmountInput } from '../common/amount-input'
-import { formatCalculatedAmount } from '../../lib/amount'
+import { formatAmount as money, sumAmounts } from '../../lib/amount'
 import { cn } from '../../lib/utils'
 import {
   MAX_SPLIT_LINES,
+  SPLIT_PRECISION_ERROR,
   newSplitLine,
   removeLine,
   setLineAmount,
@@ -31,18 +32,17 @@ interface SplitLinesEditorProps {
   onUndo?: () => void
 }
 
-const money = (value: number) => formatCalculatedAmount(value, { maximumFractionDigits: 2 })
-
 export function SplitLinesEditor({ lines, resolution, currency, categories, disabled, onChange, onUndo }: SplitLinesEditorProps) {
   const { amounts, total, fixed, remainder, valid } = resolution
-  const assigned = amounts.reduce((sum, value) => sum + value, 0)
+  const assigned = sumAmounts(amounts)
   const scale = Math.max(fixed ? total : assigned, assigned) || 1
-  const status = valid ? 'Fully assigned'
+  const status = resolution.problem === 'precision' ? SPLIT_PRECISION_ERROR
+    : valid ? 'Fully assigned'
     : fixed && remainder > 0 ? `${money(remainder)} ${currency} left`
     : fixed && remainder < 0 ? `${money(-remainder)} ${currency} over`
     : assigned > 0 ? `Total ${money(assigned)} ${currency}`
     : 'Nothing assigned'
-  const tone = valid ? 'text-success' : fixed && remainder < 0 ? 'text-destructive' : 'text-muted-foreground'
+  const tone = valid ? 'text-success' : resolution.problem === 'precision' || (fixed && remainder < 0) ? 'text-destructive' : 'text-muted-foreground'
 
   const update = (id: string, patch: Partial<SplitLineDraft>) => onChange(lines.map(line => line.id === id ? { ...line, ...patch } : line))
 
@@ -51,7 +51,7 @@ export function SplitLinesEditor({ lines, resolution, currency, categories, disa
       <div className="space-y-2">
         <div className="flex items-center justify-between gap-3 text-xs">
           <span className="font-medium text-muted-foreground">{lines.length} lines</span>
-          <span role="status" className={cn('font-semibold tabular-nums', tone)}>{status}</span>
+          <span role="status" className={cn('min-w-0 text-right font-semibold tabular-nums [overflow-wrap:anywhere]', tone)}>{status}</span>
         </div>
         <div aria-hidden="true" className="flex h-2 gap-0.5 overflow-hidden rounded-full bg-secondary">
           {amounts.map((value, index) => value > 0 && (
@@ -112,7 +112,7 @@ export function SplitLinesEditor({ lines, resolution, currency, categories, disa
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" variant="outline" size="sm" disabled={disabled || lines.length >= MAX_SPLIT_LINES}
           onClick={() => onChange([...lines, newSplitLine()])}><Plus className="h-3.5 w-3.5" />Add line</Button>
-        <Button type="button" variant="ghost" size="sm" disabled={disabled || !fixed}
+        <Button type="button" variant="ghost" size="sm" disabled={disabled || !fixed || !total}
           title={fixed ? undefined : 'Enter a total first'}
           onClick={() => onChange(splitEqually(total, lines))}>Split equally</Button>
         {onUndo && <Button type="button" variant="ghost" size="sm" className="ml-auto text-muted-foreground" disabled={disabled} onClick={onUndo}><Undo2 className="h-3.5 w-3.5" />Undo split</Button>}
