@@ -27,6 +27,6 @@ export function PeriodReviewPanel({ review, currency, summary, spending, income,
       {trend && <div className="order-last min-w-0 xl:order-first xl:flex xl:[&>*]:w-full">{trend}</div>}
       <CategoryReview paired={!!trend} review={review} currency={currency} onOpen={open} spending={spending} income={income} />
     </div> : trend}
-    {selected && <ReviewDetails review={review} currency={currency} row={selected} onClose={() => setDetail(undefined)} />}
+    {selected && <ReviewDetails review={review} currency={currency} row={selected} summary={detail.total} onClose={() => setDetail(undefined)} />}
   </>
 }

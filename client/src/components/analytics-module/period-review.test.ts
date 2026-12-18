@@ -123,6 +123,7 @@ describe('review entries and totals', () => {
     const data = review({ selected: [tx('2026-01-01', 0.1), tx('2026-01-02', 0.2), tx('2026-01-03', -0.3)] })
     expect(data.income.total.current.value).toBe(0.3)
     expect(data.net.current.value).toBe(0)
+    expect(cumulative(data.net.current, data.current, data.period)).toEqual([0, 0.1, 0.3, 0])
     expect(formatReportAmount(0.3, true)).toBe('+0,3')
     expect(formatReportAmount(-0.001, true)).toBe('0')
   })

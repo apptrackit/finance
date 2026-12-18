@@ -1,23 +1,19 @@
-import { ArrowDownLeft, ArrowUpRight, ArrowRightLeft, ChevronRight } from 'lucide-react'
+import { useMemo } from 'react'
+import { ChevronRight } from 'lucide-react'
 import { usePrivacy } from '../../context/PrivacyContext'
 import { formatReportAmount, sumAmounts } from '../../lib/amount'
 import { cn } from '../../lib/utils'
-import { cumulative, type PeriodReview, type ReviewRow } from './period-review'
+import type { PeriodReview, ReviewRow } from './period-review'
+import { metricIcons, reviewTrend, stepPath, summaryTone } from './review-trend'
 
 function Sparkline({ review, row }: { review: PeriodReview; row: ReviewRow }) {
-  const current = cumulative(row.current, review.current, review.period)
-  const previous = review.previous && row.previous ? cumulative(row.previous, review.previous, review.period) : []
-  if (current.length < 3) return null
-  const max = Math.max(...current, ...previous)
-  const min = Math.min(...current, ...previous)
-  if (max === min) return null
-  function line(points: number[]) {
-    const width = 90 / (Math.max(current.length, previous.length) - 1)
-    return points.map((value, i) => (i ? 'H' + i * width + 'V' : 'M0 ') + (34 - 31 * (value - min) / (max - min))).join('')
-  }
+  const trend = useMemo(() => reviewTrend(review, row), [review, row])
+  if (!trend || trend.last < 2) return null
+  const x = (i: number) => i * 90 / trend.last
+  const y = (value: number) => 34 - 31 * (value - trend.min) / (trend.max - trend.min)
   return <svg viewBox="0 0 90 38" className="hidden w-[22%] max-w-24 shrink-0 @[320px]:block" fill="none" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-    <path d={line(previous)} stroke="currentColor" className="text-muted-foreground" strokeWidth="1.25" strokeDasharray="2 3" />
-    <path d={line(current)} stroke="currentColor" strokeWidth="2" />
+    <path d={stepPath(trend.previous, x, y)} stroke="currentColor" className="text-muted-foreground" strokeWidth="1.25" strokeDasharray="2 3" />
+    <path d={stepPath(trend.current, x, y)} stroke="currentColor" strokeWidth="2" />
   </svg>
 }
 
@@ -38,10 +34,8 @@ export function SummaryCards({ review, currency, onOpen }: {
   return <section aria-label="Period totals" className="grid gap-2 md:grid-cols-3 md:gap-4">
     {[review.income.total, review.expense.total, review.net].map(row => {
       const amount = row.current.value * (row.metric === 'expense' ? -1 : 1)
-      const Icon = row.metric === 'income' ? ArrowDownLeft : row.metric === 'expense' ? ArrowUpRight : ArrowRightLeft
-      const tone = row.metric === 'net'
-        ? hidden || formatReportAmount(amount) === '0' ? 'neutral' : amount > 0 ? 'income' : 'expense'
-        : row.metric
+      const Icon = metricIcons[row.metric]
+      const tone = summaryTone(row, hidden)
       const pending = row.current.entries.filter(entry => entry.tx.status === 'pending').length
       return <button key={row.id} type="button" onClick={() => onOpen(row)}
         className={cn('@container flex min-w-0 items-center justify-between gap-2 rounded-2xl border bg-card bg-linear-to-br to-transparent px-3 py-2.5 text-left tabular-nums transition-colors md:p-4 lg:px-5',
