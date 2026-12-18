@@ -203,6 +203,22 @@ describe('split rows in the list', () => {
     expect(screen.queryByText('BKK pass')).not.toBeInTheDocument()
   })
 
+  it('counts payments once and reports just the matching split lines in both views', async () => {
+    const user = userEvent.setup()
+    renderList({ transactions: [...splitLines, other] })
+    await user.selectOptions(screen.getByLabelText('Transaction category'), 'groceries')
+    expect(screen.getByText('2 posted')).toBeVisible()
+    expect(screen.getByLabelText('Filtered posted net')).toHaveTextContent('−33 850 HUF')
+    expect(screen.getByText('−24 900 HUF')).toBeVisible()
+    expect(screen.getByText('of 36 250 HUF')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Calendar', exact: true }))
+    await user.click(screen.getByRole('button', { name: /Friday January 10, 2 transactions/ }))
+    expect(screen.getByRole('complementary')).toHaveTextContent('−24 900 HUF')
+    await user.click(screen.getByRole('button', { name: 'Remove category filter Groceries' }))
+    expect(screen.getByText('2 posted')).toBeVisible()
+    expect(screen.getByRole('complementary')).toHaveTextContent('−36 250 HUF')
+  })
+
   it('opens the whole split from the group, saves changes to it, and deletes every line at once', async () => {
     const user = userEvent.setup()
     const { onTransactionAdded } = renderList({ transactions: [...splitLines, other] })

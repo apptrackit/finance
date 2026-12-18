@@ -12,13 +12,13 @@ export function DashboardBalance({ label, icon: Icon, datasets, amount, currency
   action?: ReactNode
 }) {
   const renderBalance = (value: ReactNode, balanceDetail?: ReactNode, labelAction?: ReactNode) => (
-    <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 sm:contents">
+    <div className="dashboard-balance-row grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 sm:contents">
       <div className="flex min-h-5 items-center gap-2 text-[13px] font-medium text-muted-foreground">
         <Icon aria-hidden="true" className="h-4 w-4 shrink-0 text-primary" />
         {label}
         {labelAction}
       </div>
-      <div className="min-w-0 text-right sm:contents sm:text-left">
+      <div className="dashboard-balance-value min-w-0 text-right sm:contents sm:text-left">
         <p className="break-words text-xl font-semibold tracking-tight tabular-nums sm:text-left sm:text-[28px] sm:leading-tight">{value}</p>
         {balanceDetail && <p className="dashboard-balance-detail mt-2 text-xs text-muted-foreground sm:mt-0 sm:text-[13px]">{balanceDetail}</p>}
       </div>

@@ -1,4 +1,7 @@
 import { addDays, format, parseISO } from 'date-fns'
+import { sumAmounts } from '../../lib/amount'
+import { isUpcomingProjectionTransaction } from '../../lib/transaction-review'
+import type { TimePeriod, Transaction, TrendDataPoint } from './types'
 
 type BalancePoint = { date: string; balance: number }
 
@@ -27,4 +30,63 @@ export function clipBalancesToPeriod(points: BalancePoint[], { start, end, daily
     }
   }
   return filled
+}
+
+type BalanceTrendInput = {
+  currentBalance: number
+  transactions: Transaction[]
+  amountOf: (transaction: Transaction) => number
+  period: TimePeriod
+  startDate: string
+  endDate: string
+  today: string
+}
+
+// The stored balance already includes posted cash movements (including transfer
+// legs). Walk those backwards, then walk only the selected upcoming items forwards.
+export function buildBalanceTrend({
+  currentBalance, transactions, amountOf, period, startDate, endDate, today,
+}: BalanceTrendInput): TrendDataPoint[] {
+  const posted = new Map<string, number[]>()
+  const pending = new Map<string, number[]>()
+  for (const tx of transactions) {
+    const upcoming = tx.status === 'pending'
+    if (upcoming) {
+      if (!isUpcomingProjectionTransaction(tx)) continue
+      if (period !== 'allTime' && (tx.date < startDate || tx.date > endDate || today > endDate)) continue
+    } else if (tx.status && tx.status !== 'posted') continue
+    const movements = upcoming ? pending : posted
+    const date = upcoming && tx.date < today ? today : tx.date
+    const amounts = movements.get(date) ?? []
+    amounts.push(amountOf(tx))
+    movements.set(date, amounts)
+  }
+
+  const closes = new Map([[today, currentBalance]])
+  let balance = currentBalance
+  for (const date of [...posted.keys()].sort().reverse()) {
+    closes.set(date, balance)
+    balance = sumAmounts([balance, -sumAmounts(posted.get(date)!)])
+  }
+
+  balance = currentBalance
+  for (const date of [...pending.keys()].sort()) {
+    balance = sumAmounts([balance, sumAmounts(pending.get(date)!)])
+    closes.set(date, balance)
+  }
+
+  const balances = [...closes].map(([date, balance]) => ({ date, balance })).sort((a, b) => a.date.localeCompare(b.date))
+  const points = period === 'allTime' ? balances : clipBalancesToPeriod(balances, {
+    start: startDate, end: endDate, daily: period === 'month',
+  })
+  // Keep the historical trend line stable when pending dates extend the chart.
+  const historyLength = points.filter(point => point.date <= today).length
+  const span = Math.max(3, Math.min(Math.round(historyLength * 0.3), 20))
+  const k = 2 / (span + 1)
+  let ema = points[0]?.balance ?? 0
+  return points.map((point, index) => {
+    if (index) ema += k * (point.balance - ema)
+    const projected = point.date > today || (point.date === today && pending.has(today))
+    return { ...point, formattedDate: format(parseISO(point.date), 'MMM d'), smoothed: ema, projected }
+  })
 }

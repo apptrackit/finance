@@ -9,7 +9,6 @@ import { WIDGET_DEFS } from '../components/analytics-module/widgetConfig'
 vi.mock('../context/PrivacyContext', () => ({
   usePrivacy: () => ({ privacyMode: 'visible', togglePrivacyMode: vi.fn(), shouldHideNetWorth: () => false, shouldHideInvestment: () => false }),
 }))
-vi.mock('../components/dashboard-module/AccountList', () => ({ AccountList: () => <div>Account overview</div> }))
 vi.mock('../components/investments-module/Investments', () => ({ Investments: () => <h2>Investment portfolio</h2> }))
 vi.mock('../components/dashboard-module/RecurringTransactions', () => ({ RecurringTransactions: () => <h2>Recurring schedules</h2> }))
 vi.mock('../components/settings-module/Settings', () => ({ default: () => <h2>App settings</h2> }))
@@ -300,6 +299,27 @@ it('supports Accounts deep links, trailing slash canonicalization and saved visi
   expect(screen.queryByRole('link', { name: 'Accounts', exact: true })).not.toBeInTheDocument()
 })
 
+it.each(['/dashboard?category=food', '/analytics'])('edits a sidebar account without navigating away from %s', async path => {
+  const { router } = open(path)
+  const group = await screen.findByRole('region', { name: 'Cash account shortcuts' })
+  const shortcut = within(group).getByRole('button', { name: /^Cash,/ })
+  const original = router.state.location
+  fireEvent.click(shortcut)
+  const editor = await screen.findByRole('dialog', { name: /Edit account/ })
+  expect(editor).toHaveTextContent('Cash')
+  expect(router.state.location).toEqual(original)
+  fireEvent.keyDown(document, { key: 'Escape' })
+  await waitFor(() => expect(editor).not.toBeInTheDocument())
+  expect(router.state.location).toEqual(original)
+  fireEvent.click(shortcut)
+  const reopened = await screen.findByRole('dialog', { name: /Edit account/ })
+  fireEvent.change(within(reopened).getByLabelText('Name'), { target: { value: 'Wallet' } })
+  fireEvent.click(within(reopened).getByRole('button', { name: 'Save changes' }))
+  await waitFor(() => expect(reopened).not.toBeInTheDocument())
+  expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/accounts/cash'), expect.objectContaining({ method: 'PUT' }))
+  expect(router.state.location).toEqual(original)
+})
+
 it('groups sidebar cash/investments and sorts both by converted monetary value', async () => {
   const baseFetch = fetchMock.getMockImplementation()!
   fetchMock.mockImplementation(async (input, options) => {
@@ -320,14 +340,14 @@ it('groups sidebar cash/investments and sorts both by converted monetary value',
   open('/dashboard')
   const cashGroup = await screen.findByRole('region', { name: 'Cash account shortcuts' })
   const investments = await screen.findByRole('region', { name: 'Investment account shortcuts' })
-  const order = (group: HTMLElement) => within(group).getAllByRole('link').map(link => link.textContent)
+  const order = (group: HTMLElement) => within(group).getAllByRole('button', { name: /,/ }).map(row => row.textContent)
   await waitFor(() => expect(order(cashGroup)[0]).toMatch(/^Euro cash/))
   await waitFor(() => expect(order(investments)[0]).toMatch(/^Valuable holding/))
   expect(order(cashGroup)[1]).toMatch(/^Local cash/)
   expect(order(investments)[1]).toMatch(/^Many units/)
   expect(cashGroup).toHaveTextContent('100 EUR')
   expect(investments).toHaveTextContent('160K HUF')
-  expect(screen.queryByRole('link', { name: /Archived cash/ })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /Archived cash/ })).not.toBeInTheDocument()
 })
 
 it('uses a single Accounts heading below the desktop navigation while preserving mobile access', async () => {

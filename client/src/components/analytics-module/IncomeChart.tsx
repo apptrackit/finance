@@ -3,6 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '../common/card'
 import { TrendingUp } from 'lucide-react'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
 import { usePrivacy } from '../../context/PrivacyContext'
+import { sumAmounts } from '../../lib/amount'
 import { CustomSelect } from './CustomSelect'
 import type { ChartDataPoint, Category } from './types'
 
@@ -17,8 +18,7 @@ type IncomeChartProps = {
 export const IncomeChart = memo(function IncomeChart({ data, selectedCategory, onCategoryChange, categories, masterCurrency }: IncomeChartProps) {
   const { privacyMode } = usePrivacy()
   
-  // Calculate total sum
-  const totalSum = data.reduce((sum, item) => sum + item.amount, 0)
+  const totalSum = sumAmounts(data.map(item => item.amount))
 
   return (
     <Card>
@@ -29,7 +29,7 @@ export const IncomeChart = memo(function IncomeChart({ data, selectedCategory, o
             <div className="flex flex-col">
               <CardTitle className="text-sm sm:text-base">Income</CardTitle>
               <p className={`text-xs text-success font-semibold ${privacyMode === 'hidden' ? 'select-none' : ''}`}>
-                {privacyMode === 'hidden' ? '••••••' : `Total: ${totalSum.toLocaleString('hu-HU', {minimumFractionDigits: 0, maximumFractionDigits: 0})} ${masterCurrency}`}
+                {privacyMode === 'hidden' ? '••••••' : `Total: ${totalSum.toLocaleString('hu-HU', {minimumFractionDigits: 0, maximumFractionDigits: 2})} ${masterCurrency}`}
               </p>
             </div>
           </div>
@@ -90,11 +90,11 @@ export const IncomeChart = memo(function IncomeChart({ data, selectedCategory, o
                         <div className="bg-card border border-border rounded-lg p-2 shadow-lg">
                           <p className="text-xs text-muted-foreground mb-1">{label}</p>
                           <p className={`text-sm font-bold text-success ${privacyMode === 'hidden' ? 'select-none' : ''}`}>
-                            {privacyMode === 'hidden' ? '••••••' : `${currentValue.toLocaleString('hu-HU', {minimumFractionDigits: 0, maximumFractionDigits: 0})} ${masterCurrency}`}
+                            {privacyMode === 'hidden' ? '••••••' : `${currentValue.toLocaleString('hu-HU', {minimumFractionDigits: 0, maximumFractionDigits: 2})} ${masterCurrency}`}
                           </p>
                           {change !== null && changePercent !== null && (
                             <p className={`text-xs ${change >= 0 ? 'text-success' : 'text-destructive'} ${privacyMode === 'hidden' ? 'select-none' : ''}`}>
-                              {privacyMode === 'hidden' ? '••••' : `${change >= 0 ? '+' : ''}${change.toLocaleString('hu-HU', {minimumFractionDigits: 0, maximumFractionDigits: 0})} (${changePercent >= 0 ? '+' : ''}${changePercent.toFixed(1)}%)`}
+                              {privacyMode === 'hidden' ? '••••' : `${change >= 0 ? '+' : ''}${change.toLocaleString('hu-HU', {minimumFractionDigits: 0, maximumFractionDigits: 2})} (${changePercent >= 0 ? '+' : ''}${changePercent.toFixed(1)}%)`}
                             </p>
                           )}
                         </div>

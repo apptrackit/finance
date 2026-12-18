@@ -15,8 +15,9 @@ export function AnalyticsPage() {
   const parseFilters = useCallback((params: URLSearchParams) => parseAnalyticsFilters(params, new Date(), categoriesReady ? finance.categories : undefined,
     accountsReady ? finance.accounts : undefined), [categoriesReady, finance.categories, accountsReady, finance.accounts])
   const [filters, updateFilters] = useUrlFilters(parseFilters, analyticsSearch)
-  const projectionReady = dataStatus.upcoming.loaded && !dataStatus.upcoming.loading && !dataStatus.upcoming.error
-  const comparisonReady = [dataStatus.accounts, dataStatus.history].every(status => status.loaded && !status.loading && !status.error)
+  const fresh = (status: typeof accountsStatus) => status.loaded && !status.loading && !status.error && !status.stale
+  const comparisonReady = fresh(dataStatus.accounts) && fresh(dataStatus.history)
+  const projectionReady = comparisonReady && fresh(dataStatus.upcoming)
   const datasets = [
     { label: 'Accounts', status: dataStatus.accounts }, { label: 'Transaction history', status: dataStatus.history },
     { label: 'Upcoming transactions', status: dataStatus.upcoming }, { label: 'Categories', status: dataStatus.categories },

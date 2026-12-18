@@ -1,16 +1,18 @@
 import { useCallback, useMemo, useState } from 'react'
-import { useLocation, useOutletContext } from 'react-router'
+import { Link, useLocation, useOutletContext } from 'react-router'
 import { startOfMonth, endOfMonth, format, parseISO, differenceInCalendarDays } from 'date-fns'
-import { Eye, EyeOff, Layers3, Wallet } from 'lucide-react'
+import { ChartNoAxesCombined, Eye, EyeOff, Layers3, Wallet } from 'lucide-react'
 import { convertCurrency, sumAvailable } from '../../../shared/currency'
 import { MissingExchangeRates } from '../components/common/MissingExchangeRates'
 import { FinanceDataBoundary } from '../components/common/FinanceDataStatus'
 import { DashboardActivityBars } from '../components/dashboard-module/DashboardActivityBars'
+import { CashProjection } from '../components/dashboard-module/CashProjection'
+import { projectCash } from '../components/dashboard-module/cash-projection'
 import { DashboardBalance } from '../components/dashboard-module/DashboardBalance'
 import { DashboardPeriodPicker } from '../components/dashboard-module/DashboardPeriodPicker'
 import { TransactionList } from '../components/dashboard-module/TransactionList'
 import { usePrivacy } from '../context/PrivacyContext'
-import { formatCalculatedAmount } from '../lib/amount'
+import { formatReportAmount } from '../lib/amount'
 import { isUpcomingProjectionTransaction } from '../lib/transaction-review'
 import { parseDashboardFilters, dashboardSearch } from '../navigation/filters'
 import { useUrlFilters } from '../navigation/useUrlFilters'
@@ -19,15 +21,18 @@ import type { FinancePageContext } from '../App'
 export function DashboardPage() {
   const location = useLocation()
   const searchRequest = location.state as { transactionSearch?: string } | null
-  const { finance, masterCurrency } = useOutletContext<FinancePageContext>()
+  const { finance, masterCurrency, analyticsVisible } = useOutletContext<FinancePageContext>()
   const categoriesReady = finance.dataStatus.categories.loaded && !finance.dataStatus.categories.loading && !finance.dataStatus.categories.error
   const accountsStatus = finance.dataStatus.accounts
   const accountsReady = accountsStatus.loaded && !accountsStatus.loading && !accountsStatus.error
   const parseFilters = useCallback((params: URLSearchParams) => parseDashboardFilters(params, new Date(), categoriesReady ? finance.categories : undefined,
     accountsReady ? finance.accounts : undefined), [categoriesReady, finance.categories, accountsReady, finance.accounts])
   const [filters, updateFilters] = useUrlFilters(parseFilters, dashboardSearch)
-  const dateRange = useMemo(() => ({ startDate: filters.startDate, endDate: filters.endDate }), [filters.startDate, filters.endDate])
-  const currentMonth = filters.range === 'allTime' ? new Date() : parseISO(filters.startDate)
+  const requested = useMemo(() => ({ startDate: filters.startDate, endDate: filters.endDate }), [filters.startDate, filters.endDate])
+  const dateRange = finance.transactionPeriod ?? requested
+  const mismatched = dateRange.startDate !== requested.startDate || dateRange.endDate !== requested.endDate
+  const allTime = dateRange.startDate === '1900-01-01' && dateRange.endDate === '2100-12-31'
+  const currentMonth = allTime ? new Date() : parseISO(dateRange.startDate)
   const [showNetWorth, setShowNetWorth] = useState(false)
   const { privacyMode, shouldHideNetWorth } = usePrivacy()
   const {
@@ -76,11 +81,9 @@ export function DashboardPage() {
     })
     .map(t => convertToMasterCurrency(t.amount, t.account_id, true)))
 
-  const cashBalance = sumAvailable(accounts
-    .filter(a => a.archived_at == null && a.type === 'cash' && !(a.exclude_from_cash_balance && a.exclude_from_net_worth))
-    .map(account => convertToMasterCurrency(account.balance, account.id)))
-
-  const projectableUpcomingTransactions = upcomingTransactions.filter(isUpcomingProjectionTransaction)
+  const postedIds = new Set(transactions.map(tx => tx.id))
+  const projectableUpcomingTransactions = upcomingTransactions.filter(tx =>
+    !postedIds.has(tx.id) && (!tx.status || tx.status === 'pending') && isUpcomingProjectionTransaction(tx))
 
   const pendingPeriodTransactions = projectableUpcomingTransactions.filter(t =>
     t.date >= dateRange.startDate && t.date <= dateRange.endDate
@@ -102,37 +105,41 @@ export function DashboardPage() {
     })
     .map(t => convertToMasterCurrency(t.amount, t.account_id, true)))
 
-  const pendingCashDelta = sumAvailable(projectableUpcomingTransactions
-    .filter(t => {
-      const account = accounts.find(a => a.id === t.account_id)
-      return account?.type === 'cash' && !(account.exclude_from_cash_balance && account.exclude_from_net_worth)
-    })
-    .map(t => convertToMasterCurrency(t.amount, t.account_id)))
-
   const totalNetWorth = netWorth !== null && investmentValue !== null && dataStatus.investment.loaded && !dataStatus.netWorth.error && !dataStatus.investment.error ? netWorth + investmentValue : null
-  const cashAccounts = accounts.filter(a => a.archived_at == null && a.type === 'cash' && !(a.exclude_from_cash_balance && a.exclude_from_net_worth))
-  const cashUpcoming = projectableUpcomingTransactions.filter(t => cashAccounts.some(a => a.id === t.account_id))
   const hidden = privacyMode === 'hidden'
   const hideNetWorth = hidden || (shouldHideNetWorth() && !showNetWorth)
-  const amount = (value: number | null, hide = hidden) => value === null ? 'Unavailable' : hide ? '••••••' : formatCalculatedAmount(value, { maximumFractionDigits: 0 })
-  const signed = (value: number | null) => value === null ? 'Unavailable' : hidden ? '••••••' : `${value > 0 ? '+' : value < 0 ? '−' : ''}${amount(Math.abs(value))}`
+  const amount = (value: number | null, hide = hidden) => value === null ? 'Unavailable' : hide ? '••••••' : formatReportAmount(value)
   const today = format(new Date(), 'yyyy-MM-dd')
+  const projection = projectCash(accounts, projectableUpcomingTransactions, today, convertToMasterCurrency)
+  const upcomingReady = dataStatus.upcoming.loaded && !dataStatus.upcoming.loading && !dataStatus.upcoming.error && !dataStatus.upcoming.stale
+  const showProjection = upcomingReady && projection.count > 0 && accountsReady && !dataStatus.accounts.stale
   const wholeMonth = dateRange.startDate === format(startOfMonth(currentMonth), 'yyyy-MM-dd') && dateRange.endDate === format(endOfMonth(currentMonth), 'yyyy-MM-dd')
-  const isCurrentPeriod = filters.range === 'current' && wholeMonth && today >= dateRange.startDate && today <= dateRange.endDate
-  const periodLabel = filters.range === 'allTime' ? 'All time' : wholeMonth ? `${format(currentMonth, 'MMMM')}${isCurrentPeriod ? ' so far' : ' activity'}` : 'Period activity'
+  const isCurrentPeriod = !mismatched && filters.range === 'current' && wholeMonth && today >= dateRange.startDate && today <= dateRange.endDate
+  const periodLabel = allTime ? 'All time' : wholeMonth ? `${format(currentMonth, 'MMMM')}${isCurrentPeriod ? ' so far' : ' activity'}` : 'Period activity'
   const daysLeft = differenceInCalendarDays(parseISO(dateRange.endDate), parseISO(today))
 
   return (<>
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+          <div className="mb-3 flex flex-wrap sm:mb-5 items-center justify-between gap-3">
             <h1 className="hidden text-2xl font-semibold tracking-tight lg:block">Dashboard</h1>
-            <DashboardPeriodPicker filters={filters} onChange={updateFilters} />
+            <div className="flex w-full items-center justify-between gap-2 lg:w-auto">
+              <DashboardPeriodPicker filters={filters} onChange={updateFilters} />
+              {analyticsVisible && !mismatched && (wholeMonth || allTime) &&
+                <Link to={allTime ? '/analytics?period=allTime' : '/analytics?month=' + dateRange.startDate.slice(0, 7)}
+                  className="inline-flex h-10 items-center gap-1.5 rounded-[10px] border bg-card px-3 text-sm font-medium hover:bg-secondary"
+                  aria-label="Review this period in Analytics">
+                  <ChartNoAxesCombined aria-hidden className="size-4 text-primary" /><span className="hidden min-[380px]:inline">Review</span>
+                </Link>}
+            </div>
           </div>
           {dataStatus.accounts.loaded && !dataStatus.exchangeRates.loading && (
             <div className="mb-4"><MissingExchangeRates compact currencies={[...missingCurrencies].sort()} targetCurrency={masterCurrency}
               onRetry={() => { void handleDataChange() }} retrying={visibleData.some(({ status }) => status.loading)} /></div>
           )}
-          <section aria-label="Dashboard summary" className="mb-5 flex flex-wrap gap-px overflow-hidden rounded-[14px] border border-border bg-border">
-            <div className="dashboard-summary-balances">
+          {mismatched && <p role="status" className="mb-3 text-sm text-muted-foreground">
+            {dataStatus.transactions.error ? 'Couldn’t load the selected period.' : 'Loading the selected period…'} Showing {allTime ? 'all time' : dateRange.startDate + ' – ' + dateRange.endDate}.
+          </p>}
+          <section aria-label="Dashboard summary" className="mb-3 flex flex-wrap sm:mb-5 gap-px overflow-hidden rounded-[14px] border border-border bg-border">
+            <div className={showProjection ? 'dashboard-summary-balances with-projection' : 'dashboard-summary-balances'}>
               <DashboardBalance
                 label="Net worth" icon={Layers3} datasets={netWorthData} amount={amount(totalNetWorth, hideNetWorth)} currency={masterCurrency}
                 action={shouldHideNetWorth() && !hidden && <button type="button" onClick={() => setShowNetWorth(!showNetWorth)} aria-label={showNetWorth ? 'Hide net worth' : 'Show net worth'} className="flex h-8 w-8 items-center justify-center rounded-lg hover:bg-secondary">
@@ -141,16 +148,16 @@ export function DashboardPage() {
                 detail={investmentValue !== 0 && <>Incl. {amount(investmentValue, hideNetWorth || hidden)} {masterCurrency} investments</>}
               />
               <DashboardBalance
-                label="Cash" icon={Wallet} datasets={accountData} amount={amount(cashBalance)} currency={masterCurrency}
-                detail={(!dataStatus.upcoming.loaded || cashUpcoming.length > 0) &&
-                  (!dataStatus.upcoming.loaded ? 'Upcoming data unavailable' : pendingCashDelta === null ? 'Projection unavailable' : <><span className={hidden ? '' : pendingCashDelta >= 0 ? 'font-semibold text-success' : 'font-semibold text-destructive'}>{signed(pendingCashDelta)} {masterCurrency}</span> after {cashUpcoming.length} upcoming</>)}
+                label="Cash" icon={Wallet} datasets={accountData} amount={amount(projection.opening)} currency={masterCurrency}
+                detail={!upcomingReady ? 'Upcoming data unavailable' : projection.cash.length > 1 ? projection.cash.length + ' accounts' : hidden ? null : projection.cash[0]?.name}
               />
+              {showProjection && <CashProjection projection={projection} today={today} currency={masterCurrency} hidden={hidden} />}
             </div>
-            <div className="dashboard-summary-activity bg-card p-4 sm:px-6 sm:py-5">
+            <div className="dashboard-summary-activity bg-card px-4 py-3 sm:px-6 sm:py-5">
               <FinanceDataBoundary label="Period activity" datasets={summaryData}>
                 <DashboardActivityBars periodLabel={periodLabel} daysLeft={isCurrentPeriod ? daysLeft : null}
                   income={totalIncome} expenses={totalExpenses} pendingIncome={pendingIncome} pendingExpenses={pendingExpenses}
-                  upcomingLoaded={dataStatus.upcoming.loaded} currency={masterCurrency} hidden={hidden} />
+                  upcomingLoaded={upcomingReady && accountsReady && !dataStatus.transactions.stale && !dataStatus.transactions.loading} currency={masterCurrency} hidden={hidden} />
               </FinanceDataBoundary>
             </div>
           </section>

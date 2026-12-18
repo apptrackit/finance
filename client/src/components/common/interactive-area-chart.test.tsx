@@ -136,3 +136,21 @@ it('labels the axis on calendar boundaries and emphasizes years among months', (
   expect(labels.filter(label => label.hasAttribute('data-major')).map(label => label.textContent)).toEqual(['2025', '2026'])
   expect(labels.find(label => label.textContent === '2025')).toHaveClass('fill-foreground', 'font-semibold')
 })
+
+it('uses a dashed step from the final posted close and identifies projected readouts', () => {
+  const data = [
+    { date: '2026-10-01', value: 100 },
+    { date: '2026-10-02', value: 120 },
+    { date: '2026-10-03', value: 95, projected: true },
+  ]
+  const { container } = render(<InteractiveAreaChart {...props} data={data} />)
+  const lines = container.querySelectorAll('[data-series=value] path[fill=none]')
+  expect(lines).toHaveLength(2)
+  expect(lines[0]).not.toHaveAttribute('stroke-dasharray')
+  expect(lines[1]).toHaveAttribute('stroke-dasharray', '5 4')
+  expect(lines[1].getAttribute('d')).toMatch(/ H.* V/)
+  const slider = screen.getByRole('slider')
+  expect(slider).toHaveAttribute('aria-valuetext', 'Oct 3, 2026 · 95 EUR · Projected')
+  fireEvent.keyDown(slider, { key: 'ArrowLeft' })
+  expect(slider).toHaveAttribute('aria-valuetext', 'Oct 2, 2026 · 120 EUR')
+})

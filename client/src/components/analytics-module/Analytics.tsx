@@ -11,10 +11,11 @@ import { Button } from '../common/button'
 import { Calendar, ChevronLeft, ChevronRight, SlidersHorizontal } from 'lucide-react'
 import { loadWidgetVisibility, saveWidgetVisibility, type WidgetId } from './widgetConfig'
 import { WidgetConfigPanel } from './WidgetConfigPanel'
-import { format, parseISO, subMonths, addMonths, startOfMonth, endOfMonth, isWithinInterval, subYears, addYears, startOfYear, endOfYear, startOfWeek, endOfWeek, addWeeks, startOfQuarter, endOfQuarter, addQuarters } from 'date-fns'
+import { format, parseISO, subMonths, addMonths, startOfMonth, endOfMonth, subYears, addYears, startOfYear, endOfYear } from 'date-fns'
 import { API_BASE_URL, apiFetch } from '../../config'
 import { convertToMasterCurrency as convertUtil } from './utils'
-import { SummaryCards } from './SummaryCards'
+import { buildReview } from './period-review'
+import { PeriodReviewPanel } from './PeriodReviewPanel'
 import { FinancialOutlook } from './FinancialOutlook'
 import { NetWorthTrendChart } from './NetWorthTrendChart'
 import { AreaChartRanges } from '../common/area-chart-ranges'
@@ -22,19 +23,17 @@ import { IncomeChart } from './IncomeChart'
 import { ExpensesChart } from './ExpensesChart'
 import {
   IncomeExpensesTrendChart,
-  type IncomeExpensesTrendPoint,
   type IncomeExpensesTrendResolution,
-  type IncomeExpensesTrendResolutionOption,
 } from './IncomeExpensesTrendChart'
 import { PerAccountTrendChart } from './PerAccountTrendChart'
-import { CategoryBreakdownChart } from './CategoryBreakdownChart'
-import { IncomeBreakdownChart } from './IncomeBreakdownChart'
 import { MoneyMapChart } from './MoneyMapChart'
 import { TopExpensesList } from './TopExpensesList'
-import type { Transaction, Category, Account, TimePeriod, FinancialOutlookSnapshot, ChartDataPoint, TrendDataPoint } from './types'
+import type { Transaction, Category, Account, TimePeriod, FinancialOutlookSnapshot } from './types'
 import { isUpcomingProjectionTransaction } from '../../lib/transaction-review'
 import { buildCashBalanceComparison } from './cash-balance-comparison'
-import { clipBalancesToPeriod } from './cash-balance-trend'
+import { buildBalanceTrend } from './cash-balance-trend'
+import { buildFlowTrends } from './cash-flow-trend'
+import { sumAmounts } from '../../lib/amount'
 
 type AnalyticsProps = {
   transactions: Transaction[]
@@ -79,8 +78,10 @@ export function Analytics({
   const accountFilter = viewFilters.account
   const accounts = useMemo(() => accountFilter === 'all' ? allAccounts
     : allAccounts.filter(account => account.id === accountFilter), [allAccounts, accountFilter])
-  const transactions = useMemo(() => accountFilter === 'all' ? allTransactions
-    : allTransactions.filter(tx => tx.account_id === accountFilter), [allTransactions, accountFilter])
+  const today = format(new Date(), 'yyyy-MM-dd')
+  const transactions = useMemo(() => allTransactions.filter(tx =>
+    (!tx.status || tx.status === 'posted') && tx.date <= today && (accountFilter === 'all' || tx.account_id === accountFilter)
+  ), [allTransactions, accountFilter, today])
   const upcomingTransactions = useMemo(() => accountFilter === 'all' ? allUpcomingTransactions
     : allUpcomingTransactions.filter(tx => tx.account_id === accountFilter), [allUpcomingTransactions, accountFilter])
   const period = viewFilters.period
@@ -123,15 +124,17 @@ export function Analytics({
   }, [period, selectedDate])
 
   const projectableUpcomingTransactions = useMemo(() => {
-    const investmentAccountIds = new Set(accounts.filter(account => account.type === 'investment').map(account => account.id))
+    if (!projectionReady) return []
+    const cashIds = new Set(accounts.filter(account => account.type !== 'investment').map(account => account.id))
+    const postedIds = new Set(transactions.map(tx => tx.id))
     // All Time uses the same unbounded date range as the analytics totals.
     return upcomingTransactions.filter(transaction =>
       transaction.status === 'pending' &&
       isUpcomingProjectionTransaction(transaction) &&
-      !investmentAccountIds.has(transaction.account_id) &&
+      cashIds.has(transaction.account_id) && !postedIds.has(transaction.id) &&
       (period === 'allTime' || (transaction.date >= customDateRange.startDate && transaction.date <= customDateRange.endDate))
     )
-  }, [upcomingTransactions, accounts, period, customDateRange])
+  }, [upcomingTransactions, transactions, accounts, period, customDateRange, projectionReady])
 
   const hasProjection = projectableUpcomingTransactions.length > 0
   const isProjected = hasProjection && projectionMode === 'projected'
@@ -250,593 +253,65 @@ export function Analytics({
     })
   }, [transactionsForAnalytics, period, accounts, customDateRange])
 
-  // Calculate totals in master currency
-  const { totalIncome, totalExpenses, netFlow } = useMemo(() => {
-    if (!conversionsAvailable) return { totalIncome: 0, totalExpenses: 0, netFlow: 0 }
-    const income = filteredTransactions
-      .filter(t => t.amount > 0 && !t.linked_transaction_id)
-      .reduce((sum, t) => sum + convertToMasterCurrency(t.amount, t.account_id), 0)
-    const expenses = filteredTransactions
-      .filter(t => t.amount < 0 && !t.linked_transaction_id)
-      .reduce((sum, t) => sum + Math.abs(convertToMasterCurrency(t.amount, t.account_id)), 0)
-    return {
-      totalIncome: income,
-      totalExpenses: expenses,
-      netFlow: income - expenses
-    }
-  }, [conversionsAvailable, filteredTransactions, exchangeRates, accounts, masterCurrency])
-
-  // Spending by category data in master currency
-  const categoryData = useMemo(() => {
-    if (!conversionsAvailable) return []
-    const expensesByCategory: Record<string, number> = {}
-    
-    filteredTransactions
-      .filter(t => t.amount < 0 && !t.linked_transaction_id)
-      .forEach(t => {
-        const categoryId = t.category_id || 'uncategorized'
-        const convertedAmount = Math.abs(convertToMasterCurrency(t.amount, t.account_id))
-        expensesByCategory[categoryId] = (expensesByCategory[categoryId] || 0) + convertedAmount
-      })
-
-    return Object.entries(expensesByCategory)
-      .map(([categoryId, amount]) => {
-        const category = categories.find(c => c.id === categoryId)
-        return {
-          name: category?.name || 'Other',
-          icon: category?.icon || '📦',
-          value: amount,
-          percentage: totalExpenses > 0 ? (amount / totalExpenses) * 100 : 0
-        }
-      })
-      .sort((a, b) => b.value - a.value)
-  }, [conversionsAvailable, filteredTransactions, categories, totalExpenses, exchangeRates, accounts, masterCurrency])
-
-  // Income by category data in master currency
-  const incomeCategoryData = useMemo(() => {
-    if (!conversionsAvailable) return []
-    const incomeByCategory: Record<string, number> = {}
-    
-    filteredTransactions
-      .filter(t => t.amount > 0 && !t.linked_transaction_id)
-      .forEach(t => {
-        const categoryId = t.category_id || 'uncategorized'
-        const convertedAmount = convertToMasterCurrency(t.amount, t.account_id)
-        incomeByCategory[categoryId] = (incomeByCategory[categoryId] || 0) + convertedAmount
-      })
-
-    return Object.entries(incomeByCategory)
-      .map(([categoryId, amount]) => {
-        const category = categories.find(c => c.id === categoryId)
-        return {
-          name: category?.name || 'Other',
-          icon: category?.icon || '📦',
-          value: amount,
-          percentage: totalIncome > 0 ? (amount / totalIncome) * 100 : 0
-        }
-      })
-      .sort((a, b) => b.value - a.value)
-  }, [conversionsAvailable, filteredTransactions, categories, totalIncome, exchangeRates, accounts, masterCurrency])
+  const review = useMemo(() => buildReview({
+    accounts, categories, today, period, ...customDateRange, projected: isProjected, comparisonReady,
+    selected: conversionsAvailable ? filteredTransactions : [],
+    history: conversionsAvailable ? transactions : [],
+    convert: convertToMasterCurrency,
+  }), [accounts, categories, today, period, customDateRange, isProjected, comparisonReady,
+    conversionsAvailable, filteredTransactions, transactions, convertToMasterCurrency])
+  const totalIncome = review.income.total.current.value
+  const totalExpenses = review.expense.total.current.value
+  const categoryData = review.expense.distribution
+  const incomeCategoryData = review.income.distribution
 
   // Cash exclusions are separate from net-worth exclusions, matching AI cash history.
-  const cashBalanceTrendData = useMemo((): TrendDataPoint[] => {
+  const displayedCashBalanceData = useMemo(() => {
     if (!conversionsAvailable) return []
-    const cashAccounts = accounts.filter(
-      acc => acc.type !== 'investment' && !acc.exclude_from_cash_balance
-    )
-    const cashAccountIds = new Set(cashAccounts.map(a => a.id))
-
-    const currentCashBalance = cashAccounts.reduce((sum, acc) => {
-      return sum + convertToMasterCurrency(acc.balance, acc.id)
-    }, 0)
-
-    const sortedTransactions = [...transactionsForAnalytics]
-      .filter(tx => cashAccountIds.has(tx.account_id))
-      .sort((a, b) => parseISO(b.date).getTime() - parseISO(a.date).getTime())
-
-    const transactionsByDate: Record<string, number> = {}
-    sortedTransactions.forEach(tx => {
-      const convertedAmount = convertToMasterCurrency(tx.amount, tx.account_id)
-      transactionsByDate[tx.date] = (transactionsByDate[tx.date] || 0) + convertedAmount
+    const cashAccounts = accounts.filter(account => account.type !== 'investment' && !account.exclude_from_cash_balance)
+    const cashIds = new Set(cashAccounts.map(account => account.id))
+    return buildBalanceTrend({
+      ...customDateRange, period, today,
+      currentBalance: sumAmounts(cashAccounts.map(account => convertToMasterCurrency(account.balance, account.id))),
+      transactions: transactionsForAnalytics.filter(tx => cashIds.has(tx.account_id)),
+      amountOf: tx => convertToMasterCurrency(tx.amount, tx.account_id),
     })
+  }, [conversionsAvailable, transactionsForAnalytics, accounts, period, today, customDateRange, convertToMasterCurrency])
 
-    const dateBalances: Record<string, number> = {}
-    let runningBalance = currentCashBalance
-
-    const today = format(new Date(), 'yyyy-MM-dd')
-    dateBalances[today] = currentCashBalance
-
-    const uniqueDates = Object.keys(transactionsByDate).sort(
-      (a, b) => parseISO(b).getTime() - parseISO(a).getTime()
-    )
-
-    uniqueDates.forEach(date => {
-      dateBalances[date] = runningBalance
-      runningBalance -= transactionsByDate[date]
-    })
-
-    const balances = Object.entries(dateBalances)
-      .map(([date, balance]) => ({ date, balance }))
-      .sort((a, b) => a.date.localeCompare(b.date))
-    const rawData = (period === 'allTime' ? balances : clipBalancesToPeriod(balances, {
-      start: customDateRange.startDate, end: customDateRange.endDate, daily: period === 'month',
-    })).map(point => ({ ...point, formattedDate: format(parseISO(point.date), 'MMM d') }))
-
-    // Calculate EMA (Exponential Moving Average) as a smoothed baseline
-    if (rawData.length === 0) return rawData
-    const span = Math.max(3, Math.min(Math.round(rawData.length * 0.3), 20))
-    const k = 2 / (span + 1)
-    let ema = rawData[0].balance
-    return rawData.map((point, i) => {
-      if (i === 0) return { ...point, smoothed: ema }
-      ema = point.balance * k + ema * (1 - k)
-      return { ...point, smoothed: ema }
-    })
-  }, [conversionsAvailable, transactionsForAnalytics, accounts, period, exchangeRates, masterCurrency, customDateRange])
-
-  const today = format(new Date(), 'yyyy-MM-dd')
   const cashBalanceComparison = useMemo(() => period === 'allTime' ? undefined : buildCashBalanceComparison({
     accounts, transactions, unit: period, selectedDate: customDateRange.startDate, today, masterCurrency, exchangeRates,
   }), [period, accounts, transactions, customDateRange.startDate, today, masterCurrency, exchangeRates])
   const cashComparisonDisabledReason = isProjected ? `Switch to Actual to compare previous-${period === 'year' ? 'year' : 'month'} balances.`
     : !comparisonReady ? 'Comparison is unavailable until account and transaction history refresh succeeds.' : undefined
 
-  // A month with no movements still has a balance history. The existing sparse
-  // chart can be empty or have only today's point in those months.
-  const quietMonthBalanceData = cashBalanceComparison?.unit !== 'month' ? [] : cashBalanceComparison.points.flatMap(point => point.selected !== null && point.selectedDate
-    ? [{ date: point.selectedDate, formattedDate: format(parseISO(point.selectedDate), 'MMM d'), balance: point.selected, smoothed: point.selected }] : [])
-  const displayedCashBalanceData = !isProjected && cashBalanceTrendData.length < 2 && quietMonthBalanceData.length > 1
-    ? quietMonthBalanceData : cashBalanceTrendData
-
-  // Per-account trends remain in each account's native currency (exclude investment accounts).
-  // Balances are rebuilt from the whole ledger, then clipped like Cash Balance Trend,
-  // so past periods exclude later movements and 1M/1Y open on the period's first day.
+  // Per-account trends stay in their native currency even when the reporting rate is missing.
   const perAccountTrendData = useMemo(() => {
-    const today = format(new Date(), 'yyyy-MM-dd')
-    const bounded = period === 'month' || period === 'year'
-    return accounts
-      .filter(account => account.type !== 'investment')
-      .map(account => {
-        const accountTransactions = transactionsForAnalytics.filter(t => t.account_id === account.id)
-        const hasTransactions = accountTransactions.some(t => !bounded
-          || (t.date >= customDateRange.startDate && t.date <= customDateRange.endDate))
-
-        const transactionsByDate: Record<string, number> = {}
-        accountTransactions.forEach(tx => {
-          transactionsByDate[tx.date] = (transactionsByDate[tx.date] || 0) + tx.amount
-        })
-
-        const dateBalances: Record<string, number> = { [today]: account.balance }
-        let runningBalance = account.balance
-        Object.keys(transactionsByDate).sort((a, b) => b.localeCompare(a)).forEach(date => {
-          dateBalances[date] = runningBalance
-          runningBalance -= transactionsByDate[date]
-        })
-
-        const balances = Object.entries(dateBalances)
-          .map(([date, balance]) => ({ date, balance }))
-          .sort((a, b) => a.date.localeCompare(b.date))
-        const rawData: TrendDataPoint[] = (bounded ? clipBalancesToPeriod(balances, {
-          start: customDateRange.startDate, end: customDateRange.endDate, daily: period === 'month',
-        }) : balances).map(point => ({ ...point, formattedDate: format(parseISO(point.date), 'MMM d') }))
-
-        // Calculate EMA (Exponential Moving Average) as a smoothed baseline
-        let data = rawData
-        if (rawData.length > 0) {
-          const span = Math.max(3, Math.min(Math.round(rawData.length * 0.3), 20))
-          const k = 2 / (span + 1)
-          let ema = rawData[0].balance
-          data = rawData.map((point, i) => {
-            if (i === 0) return { ...point, smoothed: ema }
-            ema = point.balance * k + ema * (1 - k)
-            return { ...point, smoothed: ema }
-          })
-        }
-
-        return { account, data, hasTransactions }
+    const byAccount = new Map<string, Transaction[]>()
+    for (const tx of transactionsForAnalytics) {
+      const ledger = byAccount.get(tx.account_id) ?? []
+      ledger.push(tx)
+      byAccount.set(tx.account_id, ledger)
+    }
+    return accounts.flatMap(account => {
+      if (account.type === 'investment') return []
+      const ledger = byAccount.get(account.id) ?? []
+      if (!ledger.some(tx => period === 'allTime' ||
+        (tx.date >= customDateRange.startDate && tx.date <= customDateRange.endDate))) return []
+      const data = buildBalanceTrend({
+        ...customDateRange, period, today, currentBalance: account.balance, transactions: ledger, amountOf: tx => tx.amount,
       })
-      .filter(({ hasTransactions }) => hasTransactions)
-  }, [accounts, transactionsForAnalytics, period, customDateRange])
-
-  // Get expense categories for filter
-  const expenseCategories = useMemo(() => {
-    return categories.filter(c => c.type === 'expense')
-  }, [categories])
-
-  // Get income categories for filter
-  const incomeCategories = useMemo(() => {
-    return categories.filter(c => c.type === 'income')
-  }, [categories])
-
-  // Income comparison data
-  const incomeChartData = useMemo((): ChartDataPoint[] => {
-    if (!conversionsAvailable) return []
-    const data: ChartDataPoint[] = []
-    const now = new Date()
-    
-    if (period === 'month') {
-      const monthStart = parseISO(customDateRange.startDate)
-      const monthEnd = parseISO(customDateRange.endDate)
-      
-      let weekStart = startOfWeek(monthStart, { weekStartsOn: 1 })
-      let weekNum = 1
-      
-      while (weekStart <= monthEnd) {
-        const weekEnd = endOfWeek(weekStart, { weekStartsOn: 1 })
-        const weekKey = format(weekStart, 'yyyy-MM-dd')
-        
-        const weekIncome = transactionsForAnalytics
-          .filter(tx => {
-            const account = accounts.find(a => a.id === tx.account_id)
-            if (account?.type === 'investment') return false
-            const txDate = parseISO(tx.date)
-            const inDateRange = tx.amount > 0 && !tx.linked_transaction_id && isWithinInterval(txDate, { 
-              start: weekStart < monthStart ? monthStart : weekStart, 
-              end: weekEnd > monthEnd ? monthEnd : weekEnd 
-            })
-            if (!inDateRange) return false
-            if (selectedIncomeCategory === 'all') return true
-            return tx.category_id === selectedIncomeCategory
-          })
-          .reduce((sum, tx) => sum + convertToMasterCurrency(tx.amount, tx.account_id), 0)
-        
-        data.push({
-          key: weekKey,
-          label: `Week ${weekNum}`,
-          amount: weekIncome
-        })
-        
-        weekStart = addWeeks(weekStart, 1)
-        weekNum++
-      }
-    } else {
-      const maxMonths = period === 'allTime' ? 100 : 12
-      
-      const incomeTransactions = transactionsForAnalytics.filter(tx => {
-        const account = accounts.find(a => a.id === tx.account_id)
-        if (account?.type === 'investment') return false
-        if (tx.amount <= 0) return false
-        if (selectedIncomeCategory === 'all') return true
-        return tx.category_id === selectedIncomeCategory
-      })
-      
-      if (incomeTransactions.length === 0) return data
-      
-      const earliestDate = incomeTransactions.reduce((earliest, tx) => {
-        const txDate = parseISO(tx.date)
-        return txDate < earliest ? txDate : earliest
-      }, new Date())
-      
-      const monthsToShow = Math.min(
-        maxMonths,
-        Math.ceil((now.getTime() - earliestDate.getTime()) / (1000 * 60 * 60 * 24 * 30)) + 1
-      )
-      
-      for (let i = monthsToShow - 1; i >= 0; i--) {
-        const monthDate = subMonths(now, i)
-        const monthStart = startOfMonth(monthDate)
-        const monthEnd = endOfMonth(monthDate)
-        const monthKey = format(monthDate, 'yyyy-MM')
-        
-        if (period === 'year' && !isWithinInterval(monthDate, { start: parseISO(customDateRange.startDate), end: parseISO(customDateRange.endDate) })) continue
-        
-        const monthIncome = transactionsForAnalytics
-          .filter(tx => {
-            const account = accounts.find(a => a.id === tx.account_id)
-            if (account?.type === 'investment') return false
-            const txDate = parseISO(tx.date)
-            const inDateRange = tx.amount > 0 && !tx.linked_transaction_id && isWithinInterval(txDate, { start: monthStart, end: monthEnd })
-            if (!inDateRange) return false
-            if (selectedIncomeCategory === 'all') return true
-            return tx.category_id === selectedIncomeCategory
-          })
-          .reduce((sum, tx) => sum + convertToMasterCurrency(tx.amount, tx.account_id), 0)
-        
-        data.push({
-          key: monthKey,
-          label: format(monthDate, 'MMM'),
-          amount: monthIncome
-        })
-      }
-    }
-    
-    return data
-  }, [conversionsAvailable, transactionsForAnalytics, selectedIncomeCategory, period, customDateRange, accounts, exchangeRates, masterCurrency])
-
-  // Expenses comparison data
-  const expensesChartData = useMemo((): ChartDataPoint[] => {
-    if (!conversionsAvailable) return []
-    const data: ChartDataPoint[] = []
-    const now = new Date()
-    
-    if (period === 'month') {
-      const monthStart = parseISO(customDateRange.startDate)
-      const monthEnd = parseISO(customDateRange.endDate)
-      
-      let weekStart = startOfWeek(monthStart, { weekStartsOn: 1 })
-      let weekNum = 1
-      
-      while (weekStart <= monthEnd) {
-        const weekEnd = endOfWeek(weekStart, { weekStartsOn: 1 })
-        const weekKey = format(weekStart, 'yyyy-MM-dd')
-        
-        const weekExpenses = transactionsForAnalytics
-          .filter(tx => {
-            const account = accounts.find(a => a.id === tx.account_id)
-            if (account?.type === 'investment') return false
-            const txDate = parseISO(tx.date)
-            const inDateRange = tx.amount < 0 && !tx.linked_transaction_id && isWithinInterval(txDate, { 
-              start: weekStart < monthStart ? monthStart : weekStart, 
-              end: weekEnd > monthEnd ? monthEnd : weekEnd 
-            })
-            if (!inDateRange) return false
-            if (selectedExpenseCategory === 'all') return true
-            return tx.category_id === selectedExpenseCategory
-          })
-          .reduce((sum, tx) => sum + Math.abs(convertToMasterCurrency(tx.amount, tx.account_id)), 0)
-        
-        data.push({
-          key: weekKey,
-          label: `Week ${weekNum}`,
-          amount: weekExpenses
-        })
-        
-        weekStart = addWeeks(weekStart, 1)
-        weekNum++
-      }
-    } else {
-      const maxMonths = period === 'allTime' ? 100 : 12
-      
-      const expenseTransactions = transactionsForAnalytics.filter(tx => {
-        const account = accounts.find(a => a.id === tx.account_id)
-        if (account?.type === 'investment') return false
-        if (tx.amount >= 0) return false
-        if (selectedExpenseCategory === 'all') return true
-        return tx.category_id === selectedExpenseCategory
-      })
-      
-      if (expenseTransactions.length === 0) return data
-      
-      const earliestDate = expenseTransactions.reduce((earliest, tx) => {
-        const txDate = parseISO(tx.date)
-        return txDate < earliest ? txDate : earliest
-      }, new Date())
-      
-      const monthsToShow = Math.min(
-        maxMonths,
-        Math.ceil((now.getTime() - earliestDate.getTime()) / (1000 * 60 * 60 * 24 * 30)) + 1
-      )
-      
-      for (let i = monthsToShow - 1; i >= 0; i--) {
-        const monthDate = subMonths(now, i)
-        const monthStart = startOfMonth(monthDate)
-        const monthEnd = endOfMonth(monthDate)
-        const monthKey = format(monthDate, 'yyyy-MM')
-        
-        if (period === 'year' && !isWithinInterval(monthDate, { start: parseISO(customDateRange.startDate), end: parseISO(customDateRange.endDate) })) continue
-        
-        const monthExpenses = transactionsForAnalytics
-          .filter(tx => {
-            const account = accounts.find(a => a.id === tx.account_id)
-            if (account?.type === 'investment') return false
-            const txDate = parseISO(tx.date)
-            const inDateRange = tx.amount < 0 && !tx.linked_transaction_id && isWithinInterval(txDate, { start: monthStart, end: monthEnd })
-            if (!inDateRange) return false
-            if (selectedExpenseCategory === 'all') return true
-            return tx.category_id === selectedExpenseCategory
-          })
-          .reduce((sum, tx) => sum + Math.abs(convertToMasterCurrency(tx.amount, tx.account_id)), 0)
-        
-        data.push({
-          key: monthKey,
-          label: format(monthDate, 'MMM'),
-          amount: monthExpenses
-        })
-      }
-    }
-    
-    return data
-  }, [conversionsAvailable, transactionsForAnalytics, selectedExpenseCategory, period, customDateRange, accounts, exchangeRates, masterCurrency])
-
-  // This chart always uses every category, so it stays a complete comparison
-  // when either of the smaller charts above is narrowed to one category.
-  const allTimeIncomeExpensesResolution = useMemo(() => {
-    if (period !== 'allTime') return { monthCount: 0, defaultResolution: 'month' as const, defaultLabel: 'Months' }
-
-    const accountById = new Map(accounts.map(account => [account.id, account]))
-    const dates = transactionsForAnalytics
-      .filter(transaction => !transaction.linked_transaction_id && accountById.get(transaction.account_id)?.type !== 'investment')
-      .map(transaction => parseISO(transaction.date))
-
-    if (dates.length === 0) return { monthCount: 0, defaultResolution: 'month' as const, defaultLabel: 'Months' }
-
-    const rangeStart = startOfMonth(new Date(Math.min(...dates.map(date => date.getTime()))))
-    const rangeEnd = endOfMonth(new Date(Math.max(new Date().getTime(), ...dates.map(date => date.getTime()))))
-    const monthCount = (rangeEnd.getFullYear() - rangeStart.getFullYear()) * 12
-      + rangeEnd.getMonth() - rangeStart.getMonth() + 1
-    const quarterCount = (rangeEnd.getFullYear() - rangeStart.getFullYear()) * 4
-      + Math.floor(rangeEnd.getMonth() / 3) - Math.floor(rangeStart.getMonth() / 3) + 1
-    const yearCount = rangeEnd.getFullYear() - rangeStart.getFullYear() + 1
-
-    if (monthCount <= 12) return { monthCount, defaultResolution: 'month' as const, defaultLabel: 'Months' }
-    if (quarterCount <= 12) return { monthCount, defaultResolution: 'quarter' as const, defaultLabel: 'Quarters' }
-    if (yearCount <= 12) return { monthCount, defaultResolution: 'year' as const, defaultLabel: 'Years' }
-    return {
-      monthCount,
-      defaultResolution: 'multi-year' as const,
-      defaultLabel: `${Math.ceil(yearCount / 12)}-year groups`,
-    }
-  }, [accounts, transactionsForAnalytics, period])
-
-  const incomeExpensesTrendResolutionOptions = useMemo((): IncomeExpensesTrendResolutionOption[] => {
-    if (period === 'year') {
-      return [
-        { value: 'default', label: 'Months' },
-        { value: 'quarter', label: 'Quarters' },
-      ]
-    }
-
-    if (period === 'allTime' && allTimeIncomeExpensesResolution.monthCount > 0) {
-      switch (allTimeIncomeExpensesResolution.defaultResolution) {
-        case 'month':
-          return [
-            { value: 'default', label: 'Months' },
-            { value: 'quarter', label: 'Quarters' },
-            { value: 'year', label: 'Years' },
-          ]
-        case 'quarter':
-          return [
-            { value: 'default', label: 'Quarters' },
-            { value: 'year', label: 'Years' },
-          ]
-        case 'year':
-          return [
-            { value: 'quarter', label: 'Quarters' },
-            { value: 'default', label: 'Years' },
-          ]
-        case 'multi-year':
-          return [
-            { value: 'quarter', label: 'Quarters' },
-            { value: 'year', label: 'Years' },
-            { value: 'default', label: allTimeIncomeExpensesResolution.defaultLabel },
-          ]
-      }
-    }
-
-    return []
-  }, [period, allTimeIncomeExpensesResolution])
-
-  const incomeExpensesTrendData = useMemo((): IncomeExpensesTrendPoint[] => {
-    if (!conversionsAvailable) return []
-    const accountById = new Map(accounts.map(account => [account.id, account]))
-    const eligibleTransactions = transactionsForAnalytics.filter(transaction =>
-      !transaction.linked_transaction_id && accountById.get(transaction.account_id)?.type !== 'investment'
-    )
-
-    if (eligibleTransactions.length === 0) return []
-
-    const transactionDates = eligibleTransactions.map(transaction => parseISO(transaction.date))
-    let rangeStart: Date
-    let rangeEnd: Date
-
-    if (period === 'month' || period === 'year') {
-      rangeStart = parseISO(customDateRange.startDate)
-      rangeEnd = parseISO(customDateRange.endDate)
-    } else {
-      rangeStart = startOfMonth(new Date(Math.min(...transactionDates.map(date => date.getTime()))))
-      rangeEnd = endOfMonth(new Date(Math.max(new Date().getTime(), ...transactionDates.map(date => date.getTime()))))
-    }
-
-    type AllTimeGranularity = 'month' | 'quarter' | 'year' | 'multi-year'
-    let allTimeGranularity: AllTimeGranularity = 'month'
-    let multiYearSpan = 1
-
-    if (period === 'allTime') {
-      const monthCount = (rangeEnd.getFullYear() - rangeStart.getFullYear()) * 12
-        + rangeEnd.getMonth() - rangeStart.getMonth() + 1
-      const quarterCount = (rangeEnd.getFullYear() - rangeStart.getFullYear()) * 4
-        + Math.floor(rangeEnd.getMonth() / 3) - Math.floor(rangeStart.getMonth() / 3) + 1
-      const yearCount = rangeEnd.getFullYear() - rangeStart.getFullYear() + 1
-
-      if (monthCount <= 12) {
-        allTimeGranularity = 'month'
-      } else if (quarterCount <= 12) {
-        allTimeGranularity = 'quarter'
-      } else if (yearCount <= 12) {
-        allTimeGranularity = 'year'
-      } else {
-        allTimeGranularity = 'multi-year'
-        multiYearSpan = Math.ceil(yearCount / 12)
-      }
-    }
-
-    const trendGranularity = period === 'year'
-      ? (incomeExpensesTrendResolution === 'quarter' ? 'quarter' : 'month')
-      : period === 'allTime'
-        ? incomeExpensesTrendResolution === 'quarter'
-          ? 'quarter'
-          : incomeExpensesTrendResolution === 'year'
-            ? 'year'
-            : allTimeGranularity
-        : 'week'
-
-    const buckets: Array<{ start: Date; end: Date; key: string; label: string; tooltipLabel?: string }> = []
-    if (period === 'month') {
-      let weekNumber = 1
-      for (let date = startOfWeek(rangeStart, { weekStartsOn: 1 }); date <= rangeEnd; date = addWeeks(date, 1)) {
-        buckets.push({
-          start: date,
-          end: endOfWeek(date, { weekStartsOn: 1 }),
-          key: format(date, 'yyyy-MM-dd'),
-          label: `Week ${weekNumber++}`,
-        })
-      }
-    } else if (trendGranularity === 'quarter') {
-      for (let date = startOfQuarter(rangeStart); date <= rangeEnd; date = addQuarters(date, 1)) {
-        buckets.push({
-          start: date,
-          end: endOfQuarter(date),
-          key: format(date, 'yyyy-QQ'),
-          label: `Q${Math.floor(date.getMonth() / 3) + 1} ${format(date, 'yyyy')}`,
-        })
-      }
-    } else if (trendGranularity === 'year') {
-      for (let date = startOfYear(rangeStart); date <= rangeEnd; date = addYears(date, 1)) {
-        buckets.push({
-          start: date,
-          end: endOfYear(date),
-          key: format(date, 'yyyy'),
-          label: format(date, 'yyyy'),
-        })
-      }
-    } else if (trendGranularity === 'multi-year') {
-      for (let date = startOfYear(rangeStart); date <= rangeEnd; date = addYears(date, multiYearSpan)) {
-        const bucketEnd = endOfYear(addYears(date, multiYearSpan - 1))
-        const startLabel = format(date, 'yyyy')
-        const endLabel = format(addYears(date, multiYearSpan - 1), 'yyyy')
-        buckets.push({
-          start: date,
-          end: bucketEnd,
-          key: `${startLabel}-${endLabel}`,
-          label: `${startLabel}–${endLabel}`,
-        })
-      }
-    } else {
-      for (let date = startOfMonth(rangeStart); date <= rangeEnd; date = addMonths(date, 1)) {
-        buckets.push({
-          start: date,
-          end: endOfMonth(date),
-          key: format(date, 'yyyy-MM'),
-          label: format(date, 'MMM'),
-          tooltipLabel: period === 'allTime' ? format(date, 'MMMM yyyy') : undefined,
-        })
-      }
-    }
-
-    return buckets.map((bucket): IncomeExpensesTrendPoint => {
-      const effectiveStart = bucket.start < rangeStart ? rangeStart : bucket.start
-      const effectiveEnd = bucket.end > rangeEnd ? rangeEnd : bucket.end
-
-      const { income, expenses } = eligibleTransactions.reduce((totals, transaction) => {
-        const transactionDate = parseISO(transaction.date)
-        if (!isWithinInterval(transactionDate, { start: effectiveStart, end: effectiveEnd })) return totals
-
-        const amount = convertToMasterCurrency(transaction.amount, transaction.account_id)
-        if (amount > 0) totals.income += amount
-        if (amount < 0) totals.expenses += Math.abs(amount)
-        return totals
-      }, { income: 0, expenses: 0 })
-
-      return {
-        key: bucket.key,
-        label: bucket.label,
-        tooltipLabel: bucket.tooltipLabel,
-        income,
-        expenses,
-        netIncome: income - expenses,
-      }
+      return [{ account, data }]
     })
-  }, [conversionsAvailable, accounts, transactionsForAnalytics, period, customDateRange, convertToMasterCurrency, incomeExpensesTrendResolution])
+  }, [accounts, transactionsForAnalytics, period, today, customDateRange])
+
+  const expenseCategories = useMemo(() => categories.filter(c => c.type === 'expense'), [categories])
+  const incomeCategories = useMemo(() => categories.filter(c => c.type === 'income'), [categories])
+
+  const { incomeChartData, expensesChartData, incomeExpensesTrendData, incomeExpensesTrendResolutionOptions } =
+    useMemo(() => buildFlowTrends({
+      ...customDateRange, period, today, resolution: incomeExpensesTrendResolution,
+      entries: review.net.current.entries, incomeCategory: selectedIncomeCategory, expenseCategory: selectedExpenseCategory,
+    }), [customDateRange, period, today, incomeExpensesTrendResolution, review, selectedIncomeCategory, selectedExpenseCategory])
 
   const periodLabels: Record<TimePeriod, string> = {
     allTime: 'All Time',
@@ -869,10 +344,10 @@ export function Analytics({
     'expenses-chart':         expensesChartData.some(d => d.amount > 0),
     'income-expenses-trend':  incomeExpensesTrendData.some(d => d.income > 0 || d.expenses > 0),
     'account-trends':         perAccountTrendData.length > 0,
-    'income-breakdown':       incomeCategoryData.length > 0,
-    'spending-breakdown':     categoryData.length > 0,
+    'income-breakdown':       review.income.rows.length > 0,
+    'spending-breakdown':     review.expense.rows.length > 0,
     'money-map':              incomeCategoryData.length > 0 || categoryData.length > 0,
-    'top-expenses':           filteredTransactions.filter(t => t.amount < 0).length > 0,
+    'top-expenses':           review.expense.total.current.entries.length > 0,
     'ai-financial-forecast':  Boolean(selectedOutlook),
   }
 
@@ -886,7 +361,7 @@ export function Analytics({
   ) : null
 
   return (
-    <div className="space-y-6">
+    <div className="flex min-w-0 flex-col gap-4 sm:gap-5">
       <WidgetConfigPanel
         isOpen={isConfigOpen}
         onClose={() => setIsConfigOpen(false)}
@@ -896,30 +371,19 @@ export function Analytics({
         conversionsUnavailable={!conversionsAvailable}
       />
 
-      {/* Analytics header */}
-      <div className="flex flex-col items-start gap-3">
-        <div className="flex items-center justify-between w-full">
-<span className="text-sm text-muted-foreground">Trends and insights</span>
-          <button
-            onClick={() => setIsConfigOpen(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-secondary border border-transparent hover:border-border/60 transition-all"
-          >
-            <SlidersHorizontal className="h-3.5 w-3.5" />
-            Customize
-          </button>
-        </div>
-      </div>
-
       {/*
-        Keep the filters with the active chart instead of making people return to
-        the top of the page. This must be a page-level sibling so it can remain
-        sticky for the full analytics feed. The offsets match the app header.
+        Keep the filters sticky for the full feed. The offsets match the app header.
       */}
       <div className="sticky top-[76px] lg:top-0 z-40 w-full border-b border-border/70 bg-canvas py-2.5">
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-1.5 min-[740px]:flex min-[740px]:flex-wrap min-[740px]:gap-2">
+          <button type="button" onClick={() => setIsConfigOpen(true)} aria-label="Customize"
+            className="order-2 ml-auto flex h-10 shrink-0 items-center gap-1.5 rounded-xl border bg-card px-3 text-xs font-medium text-muted-foreground hover:text-foreground min-[740px]:order-last">
+            <SlidersHorizontal className="size-4" /><span className="hidden xl:inline">Customize</span>
+          </button>
           <AccountFilterSelect accounts={allAccounts} value={accountFilter} onChange={account => changeFilters({ account })}
-            label="Analytics account" className="w-full min-[430px]:w-52" />
-          <div className="flex gap-1 p-1 rounded-xl bg-background/80 border border-border/70 shadow-inner w-full min-[430px]:w-auto">
+            label="Analytics account" selectClassName="max-[740px]:pl-2 max-[740px]:pr-7 max-[740px]:text-xs"
+            className="order-first min-w-0 flex-1 min-[740px]:max-w-52 min-[740px]:min-w-32" />
+          <div className="order-1 flex rounded-xl border border-border/70 bg-background/80 p-1 shadow-inner min-[740px]:gap-1">
             {(Object.keys(periodLabels) as TimePeriod[]).map((p) => (
               <button
                 key={p}
@@ -928,18 +392,18 @@ export function Analytics({
                   changeFilters({ period: p, mode: 'actual', resolution: 'default' })
                 }}
                 aria-pressed={period === p}
-                className={`flex-1 min-[430px]:flex-none px-2.5 sm:px-3 py-1.5 text-xs font-medium rounded-lg transition-all whitespace-nowrap ${
+                className={`flex-1 px-0.5 min-[740px]:flex-none min-[740px]:px-2.5 py-1.5 text-[11px] min-[380px]:text-xs font-medium rounded-lg transition-all whitespace-nowrap ${
                   period === p
                     ? 'bg-primary text-primary-foreground shadow-md'
                     : 'text-muted-foreground hover:text-foreground hover:bg-secondary/70'
                 }`}
               >
-                {periodLabels[p]}
+                {p === 'allTime' ? <>All <span className="max-[440px]:sr-only">Time</span></> : periodLabels[p]}
               </button>
             ))}
           </div>
           {period !== 'allTime' && (
-            <div className="flex items-center justify-between min-[430px]:justify-start gap-1 rounded-xl border border-border/70 bg-background/70 px-1 py-1 shadow-sm w-full min-[430px]:w-auto">
+            <div className="order-3 flex items-center justify-between rounded-xl border border-border/70 bg-background/70 py-1 shadow-sm min-[440px]:gap-1 min-[440px]:px-1">
               <Button
                 onClick={navigateBack}
                 size="sm"
@@ -949,8 +413,9 @@ export function Analytics({
               >
                 <ChevronLeft className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
               </Button>
-              <span className="min-w-[130px] px-2 text-center text-xs sm:text-sm font-semibold select-none">
-                {periodDisplayLabel}
+              <span className="text-center text-xs font-semibold select-none min-[740px]:min-w-[106px] min-[740px]:px-2 min-[740px]:text-sm">
+                <span className="max-[480px]:sr-only">{periodDisplayLabel}</span>
+                <span aria-hidden className="min-[480px]:hidden">{format(selectedDate, period === 'month' ? 'MMM yyyy' : 'yyyy')}</span>
               </span>
               <Button
                 onClick={navigateForward}
@@ -964,12 +429,12 @@ export function Analytics({
             </div>
           )}
           {hasProjection && (
-            <div className="flex gap-1 p-1 rounded-xl bg-background/80 border border-border/70 shadow-inner w-full min-[430px]:w-auto">
+            <div className="order-4 col-span-2 flex gap-1 rounded-xl border border-border/70 bg-background/80 p-1 shadow-inner">
               <button
                 type="button"
                 onClick={() => setProjectionMode('actual')}
                 aria-pressed={!isProjected}
-                className={`flex-1 min-[430px]:flex-none px-2.5 sm:px-3 py-1.5 text-xs font-medium rounded-lg transition-all whitespace-nowrap ${
+                className={`flex-1 px-0.5 min-[740px]:flex-none min-[740px]:px-2.5 py-1.5 text-[11px] min-[380px]:text-xs font-medium rounded-lg transition-all whitespace-nowrap ${
                   !isProjected
                     ? 'bg-primary text-primary-foreground shadow-md'
                     : 'text-muted-foreground hover:text-foreground hover:bg-secondary/70'
@@ -981,19 +446,22 @@ export function Analytics({
                 type="button"
                 onClick={() => setProjectionMode('projected')}
                 aria-pressed={isProjected}
-                className={`flex-1 min-[430px]:flex-none px-2.5 sm:px-3 py-1.5 text-xs font-medium rounded-lg transition-all whitespace-nowrap ${
+                className={`flex-1 px-0.5 min-[740px]:flex-none min-[740px]:px-2.5 py-1.5 text-[11px] min-[380px]:text-xs font-medium rounded-lg transition-all whitespace-nowrap ${
                   isProjected
                     ? 'bg-primary text-primary-foreground shadow-md'
                     : 'text-muted-foreground hover:text-foreground hover:bg-secondary/70'
                 }`}
               >
-                Projected ({projectableUpcomingTransactions.length})
+                Projected <span className="max-[360px]:sr-only">({projectableUpcomingTransactions.length})</span>
               </button>
             </div>
           )}
         </div>
       </div>
 
+      {projectionMode === 'projected' && !projectionReady && <p role="status" className="text-sm text-muted-foreground">
+        Showing actuals until balances, history and upcoming payments refresh.
+      </p>}
       <MissingExchangeRates currencies={requiredConversions.missingCurrencies} targetCurrency={masterCurrency} onRetry={onRetryRates} />
       {!hasData ? (
         <>
@@ -1015,18 +483,14 @@ export function Analytics({
       ) : (
         <>
           {!conversionsAvailable && <p role="status" className="text-sm text-muted-foreground">Summary, converted charts, and projections unavailable until exchange rates recover.</p>}
-          {show('summary-cards') && (
-            <SummaryCards
-              totalIncome={totalIncome}
-              totalExpenses={totalExpenses}
-              netFlow={netFlow}
-              masterCurrency={masterCurrency}
-            />
-          )}
+          {isProjected && <p className="text-xs leading-5 text-muted-foreground">
+            Totals include upcoming payments dated in this period. Overdue payments affect projected balances from today.
+          </p>}
+          {conversionsAvailable && <PeriodReviewPanel key={[accountFilter, period, customDateRange.startDate, isProjected].join('/')}
+            review={review} currency={masterCurrency} summary={show('summary-cards')}
+            spending={show('spending-breakdown')} income={show('income-breakdown')} trend={cashTrendChart} />}
 
           <div className="grid gap-4 sm:gap-6 grid-cols-1 lg:grid-cols-2">
-            {cashTrendChart}
-
             {show('income-chart') && (
               <IncomeChart
                 data={incomeChartData}
@@ -1067,19 +531,6 @@ export function Analytics({
               />
             ))}
 
-            {show('income-breakdown') && (
-              <IncomeBreakdownChart
-                data={incomeCategoryData}
-                masterCurrency={masterCurrency}
-              />
-            )}
-
-            {show('spending-breakdown') && (
-              <CategoryBreakdownChart
-                data={categoryData}
-                masterCurrency={masterCurrency}
-              />
-            )}
           </div>
 
           {show('money-map') && (
@@ -1093,12 +544,7 @@ export function Analytics({
           )}
 
           {show('top-expenses') && (
-            <TopExpensesList
-              transactions={filteredTransactions}
-              categories={categories}
-              masterCurrency={masterCurrency}
-              convertToMasterCurrency={convertToMasterCurrency}
-            />
+            <TopExpensesList entries={review.expense.total.current.entries} masterCurrency={masterCurrency} />
           )}
         </>
       )}

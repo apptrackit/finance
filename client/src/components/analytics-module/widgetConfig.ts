@@ -23,7 +23,7 @@ export const WIDGET_DEFS: WidgetDef[] = [
   {
     id: 'summary-cards',
     label: 'Summary Cards',
-    description: 'Income, expenses, and net flow totals at a glance',
+    description: 'Income, expenses and net flow with period comparisons',
     defaultVisible: true,
   },
   {
@@ -59,13 +59,13 @@ export const WIDGET_DEFS: WidgetDef[] = [
   {
     id: 'income-breakdown',
     label: 'Income Breakdown',
-    description: 'Income distribution across categories as a pie chart',
+    description: 'Compare income sources and inspect payments',
     defaultVisible: true,
   },
   {
     id: 'spending-breakdown',
     label: 'Spending Breakdown',
-    description: 'Expense distribution across categories as a pie chart',
+    description: 'Compare spending by category and inspect payments',
     defaultVisible: true,
   },
   {

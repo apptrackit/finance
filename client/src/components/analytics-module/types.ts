@@ -10,6 +10,7 @@ export type Transaction = {
   date: string
   linked_transaction_id?: string
   status?: 'posted' | 'pending' | 'cancelled'
+  occurrence_date?: string | null
   pending_kind?: PendingKind | null
   review_source?: ReviewSource | null
   review_batch_id?: string | null
@@ -98,4 +99,5 @@ export type TrendDataPoint = {
   formattedDate: string
   balance: number
   smoothed?: number
+  projected?: boolean
 }

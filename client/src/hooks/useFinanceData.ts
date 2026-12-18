@@ -95,6 +95,7 @@ export type Category = {
 }
 
 type MarketQuote = ClientQuote
+type DateRange = { startDate: string; endDate: string }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -153,7 +154,7 @@ const readExchangeRates = async (currency: string): Promise<Record<string, numbe
 
 // Publish only complete snapshots. A mutation between pages invalidates the
 // cursor; the normal retry refreshes accounts and history together.
-const readHistory = async (accountsPromise: Promise<Account[]>, range?: { startDate: string; endDate: string }, signal?: AbortSignal) => {
+const readHistory = async (accountsPromise: Promise<Account[]>, range?: DateRange, signal?: AbortSignal) => {
   await accountsPromise
   const transactions: Transaction[] = []
   const seenCursors = new Set<string>()
@@ -197,13 +198,16 @@ const readHistory = async (accountsPromise: Promise<Account[]>, range?: { startD
 }
 
 export function useFinanceData(
-  dateRange: { startDate: string; endDate: string },
+  dateRange: DateRange,
   masterCurrency: string,
   { historyEnabled = false, dashboardEnabled = true }: { historyEnabled?: boolean; dashboardEnabled?: boolean } = {}
 ) {
   const { data: { accounts, accountsReadAt }, status: accountsStatus, load: loadAccounts } =
     useLoadableData<{ accounts: Account[]; accountsReadAt: number }>({ accounts: [], accountsReadAt: 0 })
-  const { data: transactions, status: transactionsStatus, load: loadTransactions, invalidate: invalidateTransactions } = useLoadableData<Transaction[]>([])
+  // Retain the range with its rows so a slow or failed month change can
+  // never relabel the previous snapshot, even when it contained no activity.
+  const { data: { transactions, transactionPeriod }, status: transactionsStatus, load: loadTransactions, invalidate: invalidateTransactions } =
+    useLoadableData<{ transactions: Transaction[]; transactionPeriod: DateRange | null }>({ transactions: [], transactionPeriod: null })
   const { data: allTransactions, status: historyStatus, load: loadHistory, invalidate: invalidateHistory } = useLoadableData<Transaction[]>([])
   const { data: upcomingTransactions, status: upcomingStatus, load: loadUpcoming } = useLoadableData<Transaction[]>([])
   const { data: categories, status: categoriesStatus, load: loadCategories } = useLoadableData<Category[]>([])
@@ -240,7 +244,11 @@ export function useFinanceData(
     periodAbort.current?.abort()
     const controller = new AbortController()
     periodAbort.current = controller
-    await loadTransactions(() => readHistory(accountsRequest.current, dateRange, controller.signal))
+    const range = { startDate: dateRange.startDate, endDate: dateRange.endDate }
+    await loadTransactions(async () => ({
+      transactionPeriod: range,
+      transactions: await readHistory(accountsRequest.current, range, controller.signal),
+    }))
   }, [dateRange.startDate, dateRange.endDate, masterCurrency, loadTransactions])
 
   const fetchHistory = useCallback(async () => {
@@ -308,6 +316,7 @@ export function useFinanceData(
     accounts,
     accountsReadAt,
     transactions,
+    transactionPeriod,
     allTransactions,
     upcomingTransactions,
     transactionsLoading: transactionsStatus.loading,
