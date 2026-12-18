@@ -27,7 +27,7 @@ export const NetWorthTrendChart = memo(function NetWorthTrendChart({ data, maste
   const hidden = privacyMode === 'hidden'
   // A single upcoming payment can be the only known close for a future period.
   const showSeries = data.length > 1 || !!data[0]?.projected
-  const chartHeight = 'h-[240px] sm:h-[280px]'
+  const chartHeight = 'h-[240px] sm:h-[280px] xl:grow'
   // The label never changes and Trend keeps its slot while comparing, so the
   // toggle stays under the pointer in both views.
   const buttons = <>
@@ -38,7 +38,8 @@ export const NetWorthTrendChart = memo(function NetWorthTrendChart({ data, maste
     </button>}
   </>
 
-  return <section className="easyui-area-card lg:col-span-2" aria-label={title}>
+  return <section className={cn('easyui-area-card lg:col-span-2 xl:flex xl:flex-col',
+    (showSeries || comparing) && 'xl:[&>div:first-child]:flex xl:[&>div:first-child]:grow xl:[&>div:first-child]:flex-col')} aria-label={title}>
     {comparing ? <CashBalanceComparisonChart key={comparison.selectedStart} comparison={comparison} currency={masterCurrency}
       title={title} controls={controls} footer={buttons} className={chartHeight} />
     // Keeps the masked comparison's readout and plot rows, so hiding values
@@ -63,7 +64,7 @@ export const NetWorthTrendChart = memo(function NetWorthTrendChart({ data, maste
       showReadout showChange={!data[0]?.projected}
       className={chartHeight}
       footer={buttons}
-    /> : <><h3 className="text-[13px] text-muted-foreground">{title}</h3><div className="flex h-[280px] items-center justify-center text-sm text-muted-foreground">Need more data points to show trend</div></>}
+    /> : <><h3 className="text-[13px] text-muted-foreground">{title}</h3><div className="flex h-[280px] grow items-center justify-center text-sm text-muted-foreground">Need more data points to show trend</div></>}
     {!comparing && !showSeries && (comparison || !hidden) && <div className="mt-3 flex flex-wrap items-center justify-end gap-2">{buttons}</div>}
     {comparison && unavailableReason && <p id={reasonId} className="mt-1 text-xs text-muted-foreground">{unavailableReason}</p>}
   </section>

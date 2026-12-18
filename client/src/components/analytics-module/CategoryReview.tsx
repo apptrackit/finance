@@ -30,7 +30,7 @@ function CategoryRing({ slices, active, total, currency, period, onHighlight, on
   const highlighted = selected?.row ?? total
   const label = total.metric === 'expense' ? 'Total spending' : 'Total income'
   const visible = [...slices.values()].filter(slice => slice.share > 0)
-  return <div className="my-3 flex items-center gap-4 sm:gap-5">
+  return <div className="mt-3 flex grow items-center gap-4 sm:gap-5">
     <div className="relative size-24 shrink-0">
       <svg viewBox="0 0 100 100" className="size-full -rotate-90" aria-hidden="true"
         onPointerLeave={() => onHighlight(null)}>
@@ -56,8 +56,8 @@ function CategoryRing({ slices, active, total, currency, period, onHighlight, on
   </div>
 }
 
-export function CategoryReview({ review, currency, spending, income, onOpen }: {
-  review: PeriodReview; currency: string; spending: boolean; income: boolean; onOpen: (row: ReviewRow) => void
+export function CategoryReview({ review, currency, spending, income, paired, onOpen }: {
+  review: PeriodReview; currency: string; spending: boolean; income: boolean; paired: boolean; onOpen: (row: ReviewRow) => void
 }) {
   const hidden = usePrivacy().privacyMode === 'hidden'
   const [active, setActive] = useState<string | null>(null)
@@ -73,7 +73,7 @@ export function CategoryReview({ review, currency, spending, income, onOpen }: {
   const ordered = hidden ? [...rows].sort((a, b) => a.name.localeCompare(b.name))
     : byChange ? [...rows].sort((a, b) => change(b) - change(a)) : rows
   const peak = rows.reduce((max, row) => Math.max(max, row.current.value, row.previous?.value ?? 0), 1)
-  return <section aria-label="Category breakdown" className="min-w-0 rounded-2xl border bg-card px-4 py-4 sm:px-5">
+  return <section aria-label="Category breakdown" className="min-w-0 rounded-2xl border bg-card px-4 py-4 sm:px-5 xl:flex xl:flex-col">
     <div className="flex flex-wrap items-center justify-between gap-2">
       {income && spending ? <div role="group" aria-label="Breakdown type" className="flex rounded-lg bg-secondary/60 p-1">
         {(['expense', 'income'] as const).map(type => <button key={type} type="button" aria-pressed={side === type}
@@ -87,7 +87,7 @@ export function CategoryReview({ review, currency, spending, income, onOpen }: {
         <ArrowDownUp className="size-3.5" /><span className="max-[370px]:sr-only">{sortChanges ? 'Biggest change' : 'Largest first'}</span>
       </button>}
     </div>
-    {!rows.length ? <p className="py-12 text-center text-sm text-muted-foreground">No {side === 'income' ? 'income' : 'expenses'} in this period.</p> :
+    {!rows.length ? <p className="my-auto py-12 text-center text-sm text-muted-foreground">No {side === 'income' ? 'income' : 'expenses'} in this period.</p> :
       <>
         {!hidden && total.current.value > 0 && <CategoryRing period={review.period} slices={slices} total={total} active={active}
           currency={currency} onHighlight={setActive} onOpen={onOpen} />}
@@ -95,7 +95,7 @@ export function CategoryReview({ review, currency, spending, income, onOpen }: {
           <h3>Category · {currency}</h3>
           {!hidden && <span>{review.previous ? 'Amount / Change' : 'Amount / Share'}</span>}
         </div>
-        <ul className="divide-y">
+        <ul className={cn('divide-y', paired && expanded && 'xl:max-h-96 xl:overflow-y-auto')}>
           {(expanded ? ordered : ordered.slice(0, 5)).map(row => {
             const { share, color } = slices.get(row.id)!
             return <li key={row.id}><button type="button" onClick={() => onOpen(row)}
@@ -128,7 +128,7 @@ export function CategoryReview({ review, currency, spending, income, onOpen }: {
             </button></li>
           })}
         </ul>
-        <div className="flex flex-wrap items-center justify-between gap-x-3 border-t pt-2 text-xs text-muted-foreground">
+        <div className="mt-auto flex flex-wrap items-center justify-between gap-x-3 border-t pt-2 text-xs text-muted-foreground">
           {review.previous && !hidden && <span className="inline-flex items-center gap-2 py-2"><span className="h-3 w-0.5 rounded bg-foreground" />{review.previous.label}</span>}
           {rows.length > 5 && <button type="button" className="ml-auto flex items-center gap-1 py-2 font-medium text-primary" aria-expanded={expanded}
             onClick={() => setExpanded(!expanded)}>{expanded ? 'Show fewer' : 'All ' + rows.length + ' categories'}<ChevronDown className={cn('size-4', expanded && 'rotate-180')} /></button>}
