@@ -108,8 +108,9 @@ export type PeriodReview = ReturnType<typeof buildReview>
 export function cumulative(activity: Activity, range: Window, period: TimePeriod) {
   if (period === 'allTime') return []
   const index = (date: string) => Number(period === 'month' ? date.slice(8, 10) : date.slice(5, 7))
-  const points = new Array<number>(index(range.end) + 1).fill(0)
-  for (const entry of activity.entries) points[index(entry.tx.date)] += entry.value
-  for (let i = 1; i < points.length; i++) points[i] += points[i - 1]
+  const buckets = Array.from({ length: index(range.end) + 1 }, (): number[] => [])
+  for (const entry of activity.entries) buckets[index(entry.tx.date)].push(entry.value)
+  const points = [0]
+  for (let i = 1; i < buckets.length; i++) points.push(sumAmounts([points[i - 1], ...buckets[i]]))
   return points
 }
