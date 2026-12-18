@@ -16,7 +16,7 @@ function show({ projected = false, spending = true, income = true, paycheck = 12
   const review = buildReview({
     accounts: [{ id: 'travel', type: 'cash', name: 'Travel', currency: 'EUR', balance: 100 }],
     categories: [
-      { id: 'food', name: 'Groceries', type: 'expense' },
+      { id: 'food', name: 'Groceries', icon: '🥑', type: 'expense' },
       { id: 'rent', name: 'Housing', type: 'expense' },
       { id: 'pay', name: 'Salary', type: 'income' },
     ],
@@ -92,6 +92,7 @@ describe('period review details', () => {
     fireEvent.change(dialog.getByRole('searchbox'), { target: { value: 'fruit' } })
     expect(dialog.getByText('Matching total 1 600 HUF')).toBeVisible()
     expect(dialog.getByText('Sunday shop')).toBeVisible()
+    expect(within(dialog.getByRole('listitem')).getByText('🥑')).toHaveAttribute('aria-hidden', 'true')
     expect(dialog.getByText(/Split · Fruit/)).toBeVisible()
     expect(dialog.getByText(/4 EUR/)).toBeVisible()
     fireEvent.click(dialog.getByRole('button', { name: /Nov 1–12/ }))

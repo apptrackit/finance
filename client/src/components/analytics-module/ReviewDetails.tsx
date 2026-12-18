@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { format, parseISO } from 'date-fns'
-import { Search } from 'lucide-react'
+import { Search, Shapes } from 'lucide-react'
 import { usePrivacy } from '../../context/PrivacyContext'
 import { formatStoredCashAmount, formatReportAmount, sumAmounts } from '../../lib/amount'
 import { cn } from '../../lib/utils'
@@ -31,15 +31,18 @@ function DetailList({ activity, currency, metric }: { activity: ReviewRow['curre
     </div>
     {matches.length === 0 && <p className="py-6 text-center text-sm text-muted-foreground">{search ? 'No matching entries.' : 'No entries in this period.'}</p>}
     <ul className="divide-y border-t">{matches.slice(0, limit).map(({ tx, account, category, value }) =>
-      <li key={tx.id} className="flex items-center justify-between gap-3 py-3 text-sm">
-        <div className="min-w-0">
+      <li key={tx.id} className="flex items-center gap-2.5 py-3 text-sm sm:gap-3">
+        <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-lg bg-secondary/70 text-base">
+          {category?.icon || <Shapes className="size-4 text-muted-foreground" />}
+        </span>
+        <div className="min-w-0 flex-1">
           <p className="break-words font-medium">{tx.split_description || tx.description || category?.name || 'Uncategorized'}</p>
           <p className="mt-0.5 break-words text-xs text-muted-foreground">
             {format(parseISO(tx.date), 'MMM d, yyyy')} · {account.name} · {category?.name || 'Uncategorized'}
             {tx.split_id && ' · Split'}{tx.split_description && tx.description && ' · ' + tx.description}
           </p>
         </div>
-        <div className="max-w-[46%] text-right tabular-nums">
+        <div className="max-w-[46%] shrink-0 break-words text-right tabular-nums">
           <p className={cn('break-words font-medium', !hidden && value > 0 && 'text-success')}>
             {hidden ? '••••••' : formatReportAmount(value, true)} {currency}
           </p>
