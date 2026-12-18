@@ -6,7 +6,7 @@ export function DashboardBalance({ label, icon: Icon, datasets, amount, currency
   label: string
   icon: LucideIcon
   datasets: NamedDataStatus[]
-  amount: string
+  amount: ReactNode
   currency: string
   detail?: ReactNode
   action?: ReactNode

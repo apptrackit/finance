@@ -1,5 +1,6 @@
 import { Fragment } from 'react'
-import { formatReportAmount, sumAmounts } from '../../lib/amount'
+import { SummaryAmount } from './SummaryAmount'
+import { sumAmounts } from '../../lib/amount'
 
 type DashboardActivityBarsProps = {
   periodLabel: string
@@ -20,7 +21,7 @@ export function DashboardActivityBars({ periodLabel, daysLeft, income, expenses,
     expenses + (upcomingAvailable ? pendingExpenses : 0),
   ) || 1
   const width = (value: number) => hidden || scale === null ? 0 : Math.max(0, Math.min(100, value / scale * 100))
-  const amount = (value: number | null, signed = false) => value === null ? 'Unavailable' : hidden ? '••••••' : formatReportAmount(value, signed)
+  const amount = (value: number | null, signed = false) => <SummaryAmount value={value} hidden={hidden} signed={signed} />
   const ratio = income !== null && expenses !== null && income > 0 ? expenses / income * 100 : null
   const leftover = income !== null && expenses !== null ? sumAmounts([income, -expenses]) : null
   const rows = [
@@ -51,7 +52,7 @@ export function DashboardActivityBars({ periodLabel, daysLeft, income, expenses,
           <div data-testid={`${row.key}-upcoming-bar`} className="dashboard-cash-flow-pending" style={{ width: `${width(upcomingAvailable ? row.upcoming ?? 0 : 0)}%` }} />
         </div>
         <span className={`dashboard-cash-flow-upcoming whitespace-nowrap text-right text-xs text-muted-foreground ${upcomingLoaded && row.upcoming === 0 ? 'dashboard-cash-flow-empty' : ''}`}>
-          {!upcomingLoaded || row.upcoming === null ? 'Upcoming unavailable' : row.upcoming > 0 ? `${amount(row.upcoming * row.sign, true)} upcoming` : null}
+          {!upcomingLoaded || row.upcoming === null ? 'Upcoming unavailable' : row.upcoming > 0 ? <>{amount(row.upcoming * row.sign, true)} upcoming</> : null}
         </span>
       </Fragment>)}
     </div>

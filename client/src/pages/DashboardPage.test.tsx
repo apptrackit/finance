@@ -174,14 +174,40 @@ describe('dashboard summary', () => {
     expect(screen.getByTestId('expense-upcoming-bar')).toHaveStyle({ width: '0%' })
   })
 
-  it('keeps cents consistent across activity and projected balances', () => {
+  it('truncates summary amounts and preserves exact values on hover', () => {
     state.finance.accounts = [{ id: 'cash', name: 'Cash', balance: 100.4, currency: 'HUF', type: 'cash' }]
     state.finance.upcomingTransactions = [{ id: 'next', account_id: 'cash', amount: -0.15, date: '2026-10-17', pending_kind: 'upcoming' }]
     mount()
     const summary = screen.getByRole('region', { name: 'Dashboard summary' })
-    expect(summary).toHaveTextContent('100,4 HUF')
-    expect(summary).toHaveTextContent('100,25 HUF')
-    expect(summary).toHaveTextContent('−0,15 upcoming')
+    expect(summary).toHaveTextContent('100 HUF')
+    expect(summary).toHaveTextContent('0 upcoming')
+    expect(within(summary).getByTitle('100,4')).toHaveTextContent(/^100$/)
+    const projection = within(summary).getByRole('button', { name: /After 1 upcoming/ })
+    expect(within(projection).getByTitle('100,25')).toHaveTextContent(/^100$/)
+    expect(within(summary).getAllByTitle('−0,15')).toHaveLength(2)
+  })
+
+  it('keeps the original signs and computes leftover before dropping fractions', () => {
+    state.finance.investmentValue = 5000.89
+    state.finance.transactions = [{ account_id: 'cash', amount: 50000.12 }, { account_id: 'cash', amount: -20000.91 }]
+    mount()
+    const summary = within(screen.getByRole('region', { name: 'Dashboard summary' }))
+    expect(summary.getByTitle('105 000,89')).toHaveTextContent(/^105 000$/)
+    expect(summary.getByTitle('5 000,89')).toHaveTextContent(/^5 000$/)
+    expect(summary.getByTitle('+50 000,12')).toHaveTextContent(/^\+50 000$/)
+    expect(summary.getByTitle('−20 000,91')).toHaveTextContent(/^−20 000$/)
+    expect(summary.getByTitle('29 999,21')).toHaveTextContent(/^29 999$/)
+  })
+
+  it.each([true, false])('omits private hover values with full privacy %s', hidden => {
+    state.hidden = hidden
+    state.netWorthOnly = true
+    state.finance.investmentValue = 5000.89
+    state.finance.transactions = [{ account_id: 'cash', amount: 50000.12 }]
+    mount()
+    const summary = within(screen.getByRole('region', { name: 'Dashboard summary' }))
+    expect(summary.queryByTitle(/5 000,89/)).toBeNull()
+    expect(summary.queryAllByTitle('+50 000,12')).toHaveLength(hidden ? 0 : 1)
   })
 
   it('does not represent unavailable upcoming data as a projection', () => {

@@ -5,6 +5,7 @@ import { formatReportAmount, formatStoredCashAmount } from '../../lib/amount'
 import { cn } from '../../lib/utils'
 import { Modal } from '../common/modal'
 import { AccountFilterSelect } from '../common/AccountFilterSelect'
+import { SummaryAmount } from './SummaryAmount'
 import { projectCash, type Projection } from './cash-projection'
 
 const dateLabel = (date: string) => format(parseISO(date), date.startsWith(String(new Date().getFullYear())) ? 'MMM d' : 'MMM d, yyyy')
@@ -119,13 +120,13 @@ export function CashProjection({ projection, today, currency, hidden }: {
       <span className="flex w-full items-center justify-between gap-3">
         <span className="break-words text-xl font-semibold tracking-tight tabular-nums sm:text-[28px] sm:leading-tight">
           {projection.closing === null ? <span className="text-base">Projection unavailable</span> : <>
-            {hidden ? '••••••' : amount(projection.closing)} <span className="text-xs font-medium text-muted-foreground sm:text-sm">{currency}</span>
+            <SummaryAmount value={projection.closing} hidden={hidden} inButton /> <span className="text-xs font-medium text-muted-foreground sm:text-sm">{currency}</span>
           </>}
         </span>
         {!hidden && <span className="w-1/4 max-w-24 shrink-0"><Steps projection={projection} today={today} mini /></span>}
       </span>
       <span className="dashboard-balance-detail text-xs text-muted-foreground sm:text-[13px]">
-        {!hidden && projection.delta != null && <span className="font-medium text-foreground">{amount(projection.delta, true)} {currency} · </span>}
+        {!hidden && projection.delta != null && <span className="font-medium text-foreground"><SummaryAmount value={projection.delta} hidden={hidden} signed inButton /> {currency} · </span>}
         Through {last.date === today ? 'today' : dateLabel(last.date)}
       </span>
     </button>
