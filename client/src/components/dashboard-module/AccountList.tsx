@@ -59,10 +59,13 @@ const currencySymbols: Record<string, string> = {
 
 type MarketQuote = ClientQuote
 
-export function AccountList({ accounts, onAccountAdded, loading, manage = false, editAccountId, addRequest = false, initialInvestment = false, requestKey = '', sortValues }: {
+export function AccountList({ accounts, onAccountAdded, loading, manage = false, editAccountId, addRequest = false, initialInvestment = false, requestKey = '', sortValues, onEditorClose }: {
+  // Sidebar edits mount only the editor and its nested dialogs.
+  onEditorClose?: () => void
   accounts: Account[]; initialInvestment?: boolean; onAccountAdded: () => void; loading?: boolean; manage?: boolean; editAccountId?: string; addRequest?: boolean; requestKey?: string; sortValues?: AccountSortValues
 }) {
   const { confirm, showAlert } = useAlert()
+  const editorOnly = Boolean(onEditorClose)
   const isLocked = (id: string) => accounts.find(a => a.id === id)?.is_locked ?? false
   const [isAdding, setIsAdding] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -149,6 +152,7 @@ export function AccountList({ accounts, onAccountAdded, loading, manage = false,
 
   // Fetch exchange rates
   useEffect(() => {
+    if (editorOnly) return
     const fetchRates = async () => {
       try {
         setRatesLoading(true)
@@ -163,10 +167,11 @@ export function AccountList({ accounts, onAccountAdded, loading, manage = false,
       }
     }
     fetchRates()
-  }, [ratesRefreshKey, accounts])
+  }, [ratesRefreshKey, accounts, editorOnly])
 
   // Fetch market quotes for investment accounts
   useEffect(() => {
+    if (editorOnly) return
     const controller = new AbortController()
     const fetchQuotes = async () => {
       const investmentAccounts = activeAccounts.filter(a => a.type === 'investment' && a.balance !== 0 && a.symbol && usesMarketPricing(a))
@@ -181,7 +186,7 @@ export function AccountList({ accounts, onAccountAdded, loading, manage = false,
       void fetchQuotes().catch(() => {})
     }
     return () => controller.abort()
-  }, [accounts])
+  }, [accounts, editorOnly])
 
   const missingCurrencies = new Set<string>()
   const accountValues = Object.fromEntries(accounts.map(account => {
@@ -370,7 +375,6 @@ export function AccountList({ accounts, onAccountAdded, loading, manage = false,
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
         })
-        setEditingId(null)
       } else {
         await apiFetch(`${API_BASE_URL}/accounts`, {
           method: 'POST',
@@ -378,8 +382,7 @@ export function AccountList({ accounts, onAccountAdded, loading, manage = false,
           body: JSON.stringify(payload),
         })
       }
-      setIsAdding(false)
-      resetForm()
+      closeEditor()
       onAccountAdded()
       showAlert({
         type: 'success',
@@ -433,7 +436,7 @@ export function AccountList({ accounts, onAccountAdded, loading, manage = false,
       await apiFetch(`${API_BASE_URL}/accounts/${id}`, { method: 'DELETE' })
       setDeleteTarget(null)
       setDeleteName('')
-      if (editingId === id) handleCancel()
+      if (editingId === id) closeEditor()
       onAccountAdded()
       showAlert({ type: 'success', message: 'Account deleted' })
     } catch (error) {
@@ -490,7 +493,8 @@ export function AccountList({ accounts, onAccountAdded, loading, manage = false,
     finally { setLifecycleId(null) }
   }
 
-  const handleCancel = () => {
+  const closeEditor = () => {
+    onEditorClose?.()
     setIsAdding(false)
     setEditingId(null)
     setSavedFormData(null)
@@ -621,9 +625,7 @@ export function AccountList({ accounts, onAccountAdded, loading, manage = false,
     })
 
     setShowAdjustment(false)
-    setEditingId(null)
-    setIsAdding(false)
-    resetForm()
+    closeEditor()
     setPendingAdjustment(null)
     onAccountAdded()
     showAlert({
@@ -635,8 +637,8 @@ export function AccountList({ accounts, onAccountAdded, loading, manage = false,
   }
 
   return (
-    <Card className={manage ? "contents" : "h-fit"}>
-      <CardHeader className={`flex flex-row items-center justify-between pb-3 sm:pb-4 ${manage ? "px-0 sm:px-0 pt-0 sm:pt-0" : ""}`}>
+    <Card className={manage || editorOnly ? "contents" : "h-fit"}>
+      {!editorOnly && <CardHeader className={`flex flex-row items-center justify-between pb-3 sm:pb-4 ${manage ? "px-0 sm:px-0 pt-0 sm:pt-0" : ""}`}>
         <button
           type="button"
           className="flex items-center gap-2 sm:gap-3 lg:cursor-default"
@@ -650,7 +652,7 @@ export function AccountList({ accounts, onAccountAdded, loading, manage = false,
           <ChevronDown className={`${manage ? 'hidden' : ''} lg:hidden h-4 w-4 text-muted-foreground transition-transform duration-300 ${isCollapsed ? '' : 'rotate-180'}`} />
         </button>
         <Button
-          onClick={() => isAdding ? handleCancel() : setIsAdding(true)}
+          onClick={() => isAdding ? closeEditor() : setIsAdding(true)}
           size="sm"
           variant={isAdding ? "ghost" : "outline"}
           className="h-7 sm:h-8 text-xs"
@@ -658,8 +660,8 @@ export function AccountList({ accounts, onAccountAdded, loading, manage = false,
           {isAdding ? <X className="h-3.5 w-3.5 sm:h-4 sm:w-4" /> : <Plus className="h-3.5 w-3.5 sm:h-4 sm:w-4" />}
           <span className="ml-1">{isAdding ? 'Cancel' : 'Add'}</span>
         </Button>
-      </CardHeader>
-      <Modal isOpen={isAdding && !showSymbolSearch && !showAdjustment && (!deleteTarget || deleteTarget.id === editingId) && !editorConfirming} onClose={() => { if (!isSubmitting && !accountActionBusy) handleCancel() }} title={editingId ? 'Edit account' : 'New account'} subtitle={formData.name.trim() || 'Untitled account'} placement="centered"
+      </CardHeader>}
+      <Modal isOpen={isAdding && !showSymbolSearch && !showAdjustment && (!deleteTarget || deleteTarget.id === editingId) && !editorConfirming} onClose={() => { if (!isSubmitting && !accountActionBusy) closeEditor() }} title={editingId ? 'Edit account' : 'New account'} subtitle={formData.name.trim() || 'Untitled account'} placement="centered"
         subtitleClassName={!editingId && !formData.name.trim() ? 'text-muted-foreground' : undefined}
         initialFocus={!editingId ? '#create-account-name' : undefined}
         className="flex max-w-[520px] flex-col overflow-hidden rounded-2xl sm:max-w-[520px]"
@@ -667,7 +669,7 @@ export function AccountList({ accounts, onAccountAdded, loading, manage = false,
         {editingAccount ? <EditAccountForm
           value={formData} metadataLocked={Boolean(editingAccount.holding_position?.has_history || editingAccount.balance)} savedBalance={editingAccount.balance} savedCurrency={editingAccount.currency} savedName={editingAccount.name}
           onChange={setFormData} onSubmit={handleSubmit} dirty={editorDirty}
-          onRevert={() => { if (savedFormData) setFormData({ ...savedFormData }); setDeleteTarget(null); setDeleteName('') }} onCancel={handleCancel}
+          onRevert={() => { if (savedFormData) setFormData({ ...savedFormData }); setDeleteTarget(null); setDeleteName('') }} onCancel={closeEditor}
           locked={editorStatus.locked} archived={editorStatus.archived} busy={isSubmitting || accountActionBusy} saving={isSubmitting} hidden={privacyMode === 'hidden'}
           onLock={() => { void handleLockToggle(editingAccount.id, editorStatus.locked) }}
           onArchive={() => { void handleLifecycle(editingAccount, editorStatus.archived, editorStatus.locked) }}
@@ -675,12 +677,12 @@ export function AccountList({ accounts, onAccountAdded, loading, manage = false,
           confirmingDelete={deleteTarget?.id === editingId} deleteName={deleteName} onDeleteName={setDeleteName}
           onCancelDelete={() => { setDeleteTarget(null); setDeleteName('') }} onDelete={() => { void handleDelete(editingAccount.id) }} deleting={Boolean(deletingId)}
         /> : <AddAccountForm value={formData} onChange={setFormData} onTypeChange={handleTypeChange}
-          onSubmit={handleSubmit} onCancel={handleCancel} busy={isSubmitting || accountActionBusy}
+          onSubmit={handleSubmit} onCancel={closeEditor} busy={isSubmitting || accountActionBusy}
           onSearchAsset={() => setShowSymbolSearch(true)} onManualAsset={handleManualAsset}
         />}
       </Modal>
 
-      {!manage && <div className={`lg:!max-h-none lg:overflow-visible overflow-hidden transition-all duration-500 ease-in-out ${isCollapsed ? 'max-h-0' : 'max-h-[2000px]'}`}>
+      {!editorOnly && !manage && <div className={`lg:!max-h-none lg:overflow-visible overflow-hidden transition-all duration-500 ease-in-out ${isCollapsed ? 'max-h-0' : 'max-h-[2000px]'}`}>
       <CardContent className="space-y-3 sm:space-y-4">
         {/* Cash Accounts Section */}
         {!ratesLoading && <MissingExchangeRates currencies={[...missingCurrencies].sort()} targetCurrency="USD"

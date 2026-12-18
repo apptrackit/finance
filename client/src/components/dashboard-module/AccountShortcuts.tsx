@@ -14,7 +14,8 @@ const compactNumber = (amount: number) =>
 const fullAmount = (amount: number, currency: string, quantity = false) =>
   `${amount.toLocaleString('hu-HU', { maximumFractionDigits: quantity ? 12 : 2 })} ${currency}`
 
-export function AccountShortcuts({ accounts, values, reportingCurrency, status, valuationLoading }: {
+export function AccountShortcuts({ accounts, values, reportingCurrency, status, valuationLoading, onEdit }: {
+  onEdit: (id: string) => void
   accounts: ShortcutAccount[]
   values: AccountSortValues
   reportingCurrency: string
@@ -79,8 +80,8 @@ export function AccountShortcuts({ accounts, values, reportingCurrency, status, 
               const shareLabel = hidden ? '•••' : share === null ? (valuationLoading ? '…' : '—') : negative ? 'Negative' : `${share.toFixed(1)}%`
               const shareDescription = hidden ? 'Share hidden' : share === null ? (valuationLoading ? 'Loading share' : 'Share unavailable: a value in this group is missing') : negative ? 'Negative balance; excluded from positive balance shares' : `${share.toFixed(1)}% of active ${type === 'cash' ? 'cash balances' : 'investment values'}`
               const shareId = `${id}-share-${account.id}`
-              return <NavLink key={account.id} to="/accounts" state={{ editAccountId: account.id }} aria-label={`${account.name}, ${balanceLabel}`} aria-describedby={shareId} title={hidden ? account.name : `${description(account)}\n${shareDescription}`}
-                className="block rounded-lg px-2.5 py-2 hover:bg-secondary">
+              return <button key={account.id} type="button" aria-haspopup="dialog" onClick={() => onEdit(account.id)} aria-label={`${account.name}, ${balanceLabel}`} aria-describedby={shareId} title={hidden ? account.name : `${description(account)}\n${shareDescription}`}
+                className="block w-full rounded-lg px-2.5 py-1.5 text-left hover:bg-secondary">
                 <span className="flex items-center gap-2">
                   <span className={`h-1.5 w-1.5 shrink-0 rounded-sm ${type === 'investment' ? 'bg-violet-400' : 'bg-primary'}`} />
                   <span className="min-w-0 flex-1 truncate text-[13px]">{account.name}</span>
@@ -96,7 +97,7 @@ export function AccountShortcuts({ accounts, values, reportingCurrency, status, 
                   <span className="w-12 shrink-0 text-right text-[9px] font-normal leading-3 tabular-nums text-muted-foreground">{shareLabel}</span>
                 </span>
                 <span id={shareId} className="sr-only">{shareDescription}</span>
-              </NavLink>
+              </button>
             })}
             {privacyMode !== 'hidden' && sharesUnavailable && <p className="px-2.5 pb-1 text-[10px] text-muted-foreground">{valuationLoading ? 'Loading shares…' : 'Shares unavailable · missing values.'}</p>}
           </div>

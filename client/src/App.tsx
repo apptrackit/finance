@@ -12,6 +12,7 @@ import { useInvestmentData } from './hooks/useInvestmentData'
 import { useFinancialOutlookData } from './hooks/useFinancialOutlookData'
 import { FinancePageLoader } from './components/common/FinancePageLoader'
 import { FinanceDataStatus } from './components/common/FinanceDataStatus'
+import { AccountList } from './components/dashboard-module/AccountList'
 import { AccountShortcuts } from './components/dashboard-module/AccountShortcuts'
 import { parseDashboardFilters } from './navigation/filters'
 import { SearchPalette } from './components/search-module/SearchPalette'
@@ -36,6 +37,8 @@ function App() {
   const { privacyMode, togglePrivacyMode } = usePrivacy()
   const { colorMode, setColorMode } = useTheme()
   const [moreOpen, setMoreOpen] = useState(false)
+  const [shortcutId, setShortcutId] = useState<string | null>(null)
+  useEffect(() => { setShortcutId(null) }, [pathname, search])
   const [searchOpen, setSearchOpen] = useState(false)
   const hasUnfinishedChanges = useHasUnsavedChanges()
   const searchShortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K'
@@ -160,7 +163,7 @@ function App() {
       <nav aria-label="Main navigation" className="shrink-0 space-y-0.5">
         {availableNav.filter(item => item.key !== 'accounts').map(item => <NavLink key={item.key} to={`/${item.key}`} end className="finance-nav-item">{item.icon}<span>{item.label}</span></NavLink>)}
       </nav>
-      {visibleMenus.accounts && <AccountShortcuts accounts={finance.accounts} values={finance.accountSortValues} reportingCurrency={masterCurrency}
+      {visibleMenus.accounts && <AccountShortcuts onEdit={setShortcutId} accounts={finance.accounts} values={finance.accountSortValues} reportingCurrency={masterCurrency}
         status={dataStatus.accounts} valuationLoading={dataStatus.exchangeRates.loading || dataStatus.investment.loading} />}
       <div className="mt-auto shrink-0 space-y-0.5 border-t border-border pt-3">
         <NavLink to="/settings" end className="finance-nav-item"><SettingsIcon className="h-4 w-4" />Settings</NavLink>
@@ -203,6 +206,8 @@ function App() {
         {view === 'dashboard' && themeControl}
       </nav>
     </Modal>
+    {shortcutId && <AccountList accounts={finance.accounts} editAccountId={shortcutId}
+      onEditorClose={() => setShortcutId(null)} onAccountAdded={finance.handleDataChange} />}
     <SearchPalette isOpen={searchOpen} onClose={() => setSearchOpen(false)} finance={finance} canCompose={canCompose} hasUnfinishedChanges={hasUnfinishedChanges} onNewTransaction={newTransaction}
       destinations={[...availableNav, { key: 'settings', label: 'Settings', icon: <SettingsIcon className="h-4 w-4" /> }]} />
     <TransactionList composerOnly openRequest={transactionRequest} navigationKey={`${pathname}${search}`} accounts={finance.accounts} transactions={[]} upcomingTransactions={[]}
