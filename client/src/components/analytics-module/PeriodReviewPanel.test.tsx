@@ -71,25 +71,112 @@ describe('period review details', () => {
     expect(dialog.getByText(name === 'Income' ? 'Paycheck' : 'Market')).toBeVisible()
   })
 
-  it('inspects matching days without filtering or switching entries', () => {
+  it('previews only the selected period’s entries and restores them on pointer leave', () => {
     show()
     const dialog = openSummary('Net flow')
     const chart = dialog.getByRole('slider')
     fireEvent.keyDown(chart, { key: 'Home' })
     expect(chart).toHaveAttribute('aria-valuetext', 'Nov 1, 2026 · 0 HUF / Dec 1, 2026 · 0 HUF')
+    expect(dialog.getByText('No entries on this day.')).toBeVisible()
+    expect(dialog.queryByText('Paycheck')).toBeNull()
     fireEvent.keyDown(chart, { key: 'ArrowRight' })
     expect(chart).toHaveAttribute('aria-valuetext', 'Nov 2, 2026 · −7 200 HUF / Dec 2, 2026 · 0 HUF')
     expect(dialog.getByText('−7 200 HUF')).toBeVisible()
+    expect(dialog.queryByText('Bakery')).toBeNull()
+    expect(dialog.getByRole('status')).toHaveTextContent('Dec 2, 2026 Change 0 HUF')
     vi.spyOn(chart, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 600, 188))
     fireEvent.pointerDown(chart, { clientX: 318, pointerType: 'touch' })
     fireEvent.pointerLeave(chart, { pointerType: 'touch' })
     expect(chart).toHaveAttribute('aria-valuetext', 'Nov 6, 2026 · −37 200 HUF / Dec 6, 2026 · 0 HUF')
     fireEvent.pointerMove(chart, { clientX: 498, pointerType: 'mouse' })
     expect(chart).toHaveAttribute('aria-valuetext', 'Nov 10, 2026 · −37 200 HUF / Dec 10, 2026 · +42 000 HUF')
+    expect(dialog.getByText('7 entries')).toBeVisible()
+    fireEvent.pointerMove(chart, { clientX: 543, pointerType: 'mouse' })
+    expect(dialog.queryAllByRole('listitem')).toHaveLength(0)
     fireEvent.pointerLeave(chart, { pointerType: 'mouse' })
     expect(chart).toHaveAttribute('aria-valuenow', '12')
     expect(dialog.getByText('Paycheck')).toBeVisible()
     expect(dialog.queryByText('Bakery')).toBeNull()
+  })
+
+  it('pins the first day, ignores incidental movement, and lets a click move or clear the pin', () => {
+    const tx = { account_id: 'travel', date: '2026-12-01' }
+    show({}, { selected: [
+      { ...tx, id: 'one', description: 'Wages', amount: 125 },
+      { ...tx, id: 'two', description: 'Phone', amount: -5 },
+      { ...tx, id: 'three', description: 'Lunch', amount: -4, date: '2026-12-02' },
+    ] })
+    const dialog = openSummary('Net flow')
+    const chart = dialog.getByRole('slider')
+    vi.spyOn(chart, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 600, 188))
+    fireEvent.pointerMove(chart, { clientX: 93 })
+    expect(dialog.getByText('2 entries')).toBeVisible()
+    expect(dialog.queryByText('Lunch')).toBeNull()
+    fireEvent.click(chart, { clientX: 93 })
+    fireEvent.pointerMove(chart, { clientX: 138 })
+    fireEvent.pointerLeave(chart)
+    fireEvent.blur(chart)
+    expect(dialog.getByRole('status')).toHaveTextContent('Change +48 000 HUF')
+    expect(dialog.getByText('Wages')).toBeVisible()
+    expect(dialog.getByText('Phone')).toBeVisible()
+    fireEvent.click(chart, { clientX: 138 })
+    expect(dialog.getByRole('status')).toHaveTextContent('Change −1 600 HUF')
+    expect(dialog.getByText('1 entry')).toBeVisible()
+    expect(dialog.getByText('Lunch')).toBeVisible()
+    expect(dialog.queryByText('Wages')).toBeNull()
+    expect(chart).toHaveAttribute('aria-valuetext', expect.stringContaining('+46 400 HUF'))
+    fireEvent.click(chart, { clientX: 138 })
+    expect(dialog.getByText('3 entries')).toBeVisible()
+    expect(dialog.queryByRole('status')).toBeNull()
+  })
+
+  it('preserves search and split details while pinned, then compares the same day across periods', () => {
+    show()
+    const dialog = openSummary('Expenses')
+    const chart = dialog.getByRole('slider')
+    const search = dialog.getByRole('searchbox')
+    fireEvent.change(search, { target: { value: 'Fruit' } })
+    fireEvent.keyDown(chart, { key: 'ArrowLeft' })
+    fireEvent.keyDown(chart, { key: ' ' })
+    expect(dialog.getByText('No entries on this day.')).toBeVisible()
+    fireEvent.keyDown(chart, { key: 'ArrowLeft' })
+    expect(dialog.getByRole('status')).toHaveTextContent('Change −8 000 HUF')
+    expect(dialog.getByText('Sunday shop')).toBeVisible()
+    expect(dialog.getByText('Matching total 1 600 HUF')).toBeVisible()
+    fireEvent.click(dialog.getByRole('button', { name: 'Show all' }))
+    expect(search).toHaveValue('Fruit')
+    expect(chart).toHaveFocus()
+    fireEvent.keyDown(chart, { key: 'Home' })
+    fireEvent.keyDown(chart, { key: 'ArrowRight' })
+    fireEvent.keyDown(chart, { key: 'Enter' })
+    const previous = dialog.getByRole('button', { name: /Nov 1–12/ })
+    fireEvent.click(previous)
+    expect(dialog.getByText('Bakery')).toBeVisible()
+    expect(dialog.queryByText('Rent')).toBeNull()
+    expect(dialog.getByRole('status')).toHaveTextContent('Nov 2, 2026')
+    fireEvent.keyDown(previous, { key: 'Escape' })
+    expect(dialog.getByText('Rent')).toBeVisible()
+    expect(dialog.queryByRole('status')).toBeNull()
+    fireEvent.keyDown(chart, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('cancels a scroll gesture and pins a touch drag at release without toggling on the following click', () => {
+    show()
+    const dialog = openSummary('Income')
+    const chart = dialog.getByRole('slider')
+    vi.spyOn(chart, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 600, 188))
+    fireEvent.pointerDown(chart, { clientX: 93, pointerType: 'touch' })
+    fireEvent.pointerCancel(chart, { pointerType: 'touch' })
+    expect(dialog.queryByRole('status')).toBeNull()
+    fireEvent.pointerDown(chart, { clientX: 93, pointerType: 'touch' })
+    fireEvent.pointerMove(chart, { clientX: 498, pointerType: 'touch' })
+    fireEvent.pointerUp(chart, { clientX: 498, pointerType: 'touch' })
+    fireEvent.click(chart, { clientX: 498 })
+    fireEvent.pointerLeave(chart, { pointerType: 'touch' })
+    expect(dialog.getByRole('button', { name: 'Show all' })).toBeVisible()
+    expect(dialog.getByRole('status')).toHaveTextContent('Dec 10, 2026')
+    expect(dialog.getByText('Paycheck')).toBeVisible()
   })
 
   it('uses the exact year-to-date cutoff and month-end dates for earlier points', () => {
@@ -98,10 +185,18 @@ describe('period review details', () => {
       period: 'year', today: '2024-02-29', startDate: '2024-01-01', endDate: '2024-12-31',
       selected: [{ ...pay, date: '2024-02-29' }], history: [{ ...pay, date: '2023-01-01' }],
     })
-    const chart = openSummary('Income').getByRole('slider')
+    const dialog = openSummary('Income')
+    const chart = dialog.getByRole('slider')
     expect(chart).toHaveAttribute('aria-valuetext', 'Feb 28, 2023 · +4 000 HUF / Feb 29, 2024 · +4 000 HUF')
+    fireEvent.keyDown(chart, { key: 'Enter' })
+    expect(dialog.getByText('1 entry')).toBeVisible()
+    expect(dialog.getByRole('status')).toHaveTextContent('February 2024')
     fireEvent.keyDown(chart, { key: 'ArrowLeft' })
     expect(chart).toHaveAttribute('aria-valuetext', 'Jan 31, 2023 · +4 000 HUF / Jan 31, 2024 · 0 HUF')
+    expect(dialog.getByText('No entries this month.')).toBeVisible()
+    fireEvent.click(dialog.getByRole('button', { name: /2023/ }))
+    expect(dialog.getByRole('status')).toHaveTextContent('January 2023')
+    expect(dialog.getByText('1 entry')).toBeVisible()
   })
 
   it('stops the shorter month at its last day instead of inventing a matching value', () => {
@@ -110,10 +205,36 @@ describe('period review details', () => {
       startDate: '2026-02-01', endDate: '2026-02-28',
       selected: [{ ...pay, date: '2026-02-28' }], history: [{ ...pay, date: '2026-01-01' }],
     })
-    const chart = openSummary('Income').getByRole('slider')
+    const dialog = openSummary('Income')
+    const chart = dialog.getByRole('slider')
     fireEvent.keyDown(chart, { key: 'End' })
     expect(chart).toHaveAttribute('aria-valuetext', 'Jan 31, 2026 · +4 000 HUF / No matching day')
     expect(chart.querySelectorAll('circle')).toHaveLength(1)
+    expect(dialog.getByText('No matching day in this period.')).toBeVisible()
+    expect(dialog.getByRole('status')).not.toHaveTextContent('HUF')
+  })
+
+  it('limits a partial year to the inspected month through today and preserves pagination on preview', () => {
+    const tx = { account_id: 'travel', date: '2026-01-05', amount: 1 }
+    show({}, {
+      period: 'year', today: '2026-02-14', startDate: '2026-01-01', endDate: '2026-12-31',
+      selected: [
+        ...Array.from({ length: 31 }, (_, i) => ({ ...tx, id: String(i) })),
+        { ...tx, id: 'now', description: 'Interest', date: '2026-02-14' },
+        { ...tx, id: 'future', description: 'Later', date: '2026-02-15' },
+      ],
+      history: [{ ...tx, id: 'earlier', date: '2025-01-01' }],
+    })
+    const dialog = openSummary('Income')
+    fireEvent.click(dialog.getByRole('button', { name: 'Show more entries' }))
+    const chart = dialog.getByRole('slider')
+    fireEvent.keyDown(chart, { key: 'End' })
+    expect(dialog.getByRole('status')).toHaveTextContent('Feb 1–14, 2026 Change +400 HUF')
+    expect(dialog.getAllByRole('listitem')).toHaveLength(1)
+    expect(dialog.getByText('Interest')).toBeVisible()
+    fireEvent.blur(chart)
+    expect(dialog.getAllByRole('listitem')).toHaveLength(32)
+    expect(dialog.queryByText('Later')).toBeNull()
   })
 
   it.each([{ period: 'allTime' as const }, { comparisonReady: false }, { projected: true }])(

@@ -141,7 +141,9 @@ Dashboard list filters narrow the payment count and posted net. A split remains 
 
 Analytics compares the current month or year through today with the same calendar cutoff in the preceding period, capped at its last day. Completed periods compare in full. Comparisons require posted history reaching the start of the earlier period. Green income and red expense cards distinguish the two flows. Net flow follows its sign and stays neutral at zero or when hidden.
 
-Open **Income**, **Expenses** or **Net flow** to expand a comparison. Hover, drag or use the arrow keys on the chart to compare running totals by day for a month or by month for a year. The dashed line and left button represent the earlier period. The solid line and right button represent the selected period, whose entries appear first. Choose either date range to search its entries. All Time and Projected reviews show a single period.
+Open **Income**, **Expenses** or **Net flow** to expand a comparison. The dashed line and left button represent the earlier period. The solid line and right button represent the selected period, whose entries appear first. All Time and Projected reviews show a single period.
+
+Hover over the chart or use the arrow keys to preview the entries behind a change. Month view shows one day at a time and Year view shows one month. Click, tap or press Enter to pin a point while you search its entries. Switch periods to inspect the same day or month in the other period. Select **Show all** or press Escape to clear the pin.
 
 The category ring shows current shares, with matching colors in the ranked list. Open a slice or category to inspect either period. **Largest first** switches to ranking by absolute change, including categories with no spending this period. Projected mode adds only eligible payments dated within the selection. The projected balance starts from current cash, so overdue payments affect balances from today and leave past closes intact.
 
