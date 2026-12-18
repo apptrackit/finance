@@ -12,7 +12,8 @@ import { DashboardBalance } from '../components/dashboard-module/DashboardBalanc
 import { DashboardPeriodPicker } from '../components/dashboard-module/DashboardPeriodPicker'
 import { TransactionList } from '../components/dashboard-module/TransactionList'
 import { usePrivacy } from '../context/PrivacyContext'
-import { formatReportAmount } from '../lib/amount'
+import { sumAmounts } from '../lib/amount'
+import { SummaryAmount } from '../components/dashboard-module/SummaryAmount'
 import { isUpcomingProjectionTransaction } from '../lib/transaction-review'
 import { parseDashboardFilters, dashboardSearch } from '../navigation/filters'
 import { useUrlFilters } from '../navigation/useUrlFilters'
@@ -105,10 +106,10 @@ export function DashboardPage() {
     })
     .map(t => convertToMasterCurrency(t.amount, t.account_id, true)))
 
-  const totalNetWorth = netWorth !== null && investmentValue !== null && dataStatus.investment.loaded && !dataStatus.netWorth.error && !dataStatus.investment.error ? netWorth + investmentValue : null
+  const totalNetWorth = netWorth !== null && investmentValue !== null && dataStatus.investment.loaded && !dataStatus.netWorth.error && !dataStatus.investment.error ? sumAmounts([netWorth, investmentValue]) : null
   const hidden = privacyMode === 'hidden'
   const hideNetWorth = hidden || (shouldHideNetWorth() && !showNetWorth)
-  const amount = (value: number | null, hide = hidden) => value === null ? 'Unavailable' : hide ? '••••••' : formatReportAmount(value)
+  const amount = (value: number | null, hide = hidden) => <SummaryAmount value={value} hidden={hide} />
   const today = format(new Date(), 'yyyy-MM-dd')
   const projection = projectCash(accounts, projectableUpcomingTransactions, today, convertToMasterCurrency)
   const upcomingReady = dataStatus.upcoming.loaded && !dataStatus.upcoming.loading && !dataStatus.upcoming.error && !dataStatus.upcoming.stale
