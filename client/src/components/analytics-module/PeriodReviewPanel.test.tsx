@@ -8,7 +8,7 @@ const privacy = vi.hoisted(() => ({ privacyMode: 'visible' }))
 vi.mock('../../context/PrivacyContext', () => ({ usePrivacy: () => privacy }))
 beforeEach(() => { privacy.privacyMode = 'visible' })
 
-function show({ projected = false, spending = true, income = true } = {}) {
+function show({ projected = false, spending = true, income = true, paycheck = 125 } = {}) {
   const purchase: Transaction = {
     id: 'one', account_id: 'travel', description: 'Market', category_id: 'food',
     date: '2026-12-10', status: 'posted', amount: -12,
@@ -24,7 +24,7 @@ function show({ projected = false, spending = true, income = true } = {}) {
       purchase,
       { ...purchase, id: 'two', description: 'Fruit', amount: -4, split_id: 's', split_description: 'Sunday shop' },
       ...[1, 2, 3, 4].map(n => ({ ...purchase, id: 'lunch-' + n, amount: -1, description: 'Lunch' })),
-      { ...purchase, id: 'pay', description: 'Paycheck', amount: 125, category_id: 'pay' },
+      { ...purchase, id: 'pay', description: 'Paycheck', amount: paycheck, category_id: 'pay' },
       { ...purchase, id: 'bill', status: 'pending', pending_kind: 'upcoming', amount: -3, date: '2026-12-18', occurrence_date: '2026-12-18' },
     ],
     history: [
@@ -39,6 +39,34 @@ function show({ projected = false, spending = true, income = true } = {}) {
 }
 
 describe('period review details', () => {
+  it.each([[125, 'border-success/35'], [10, 'border-destructive/35'], [20, 'border-border']] as const)(
+    'colors the net by its current sign with a paycheck of %i', (paycheck, expected) => {
+      show({ paycheck })
+      const cards = within(screen.getByRole('region', { name: 'Period totals' }))
+      expect(cards.getByRole('button', { name: /Income/ })).toHaveClass('border-success/35')
+      expect(cards.getByRole('button', { name: /Expenses/ })).toHaveClass('border-destructive/35')
+      expect(cards.getByRole('button', { name: /Net flow/ })).toHaveClass(expected)
+    },
+  )
+
+  it('links chart slices to the same category entries and omits previous-only categories from the ring', () => {
+    show()
+    const section = screen.getByRole('region', { name: 'Category breakdown' })
+    const segments = section.querySelectorAll('circle[stroke-dasharray]')
+    expect(segments).toHaveLength(1)
+    expect(segments[0]).toHaveAttribute('stroke-dasharray', '100 100')
+    const list = within(section)
+    fireEvent.focus(list.getByRole('button', { name: /Groceries/ }))
+    expect(segments[0]).toHaveAttribute('stroke-width', '18')
+    fireEvent.click(segments[0])
+    expect(screen.getByRole('dialog', { name: 'Groceries' })).toHaveTextContent('6 entries')
+    fireEvent.keyDown(document, { key: 'Escape' })
+    fireEvent.click(list.getByRole('button', { name: 'Income' }))
+    expect(list.getByText('Total income')).toBeVisible()
+    fireEvent.click(section.querySelector('circle[stroke-dasharray]')!)
+    expect(screen.getByRole('dialog', { name: 'Salary' })).toHaveTextContent('Paycheck')
+  })
+
   it('switches periods and includes categories that disappeared when ranking changes', () => {
     show()
     const categories = within(screen.getByRole('region', { name: 'Category breakdown' }))
@@ -88,6 +116,8 @@ describe('period review details', () => {
     privacy.privacyMode = 'hidden'
     show()
     expect(screen.queryByRole('button', { name: /Sort categories/ })).toBeNull()
+    expect(screen.getByRole('button', { name: /Net flow/ })).toHaveClass('border-border')
+    expect(document.querySelector('circle[stroke-dasharray]')).toBeNull()
     expect(document.querySelector('svg[viewBox="0 0 90 38"]')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: /Groceries/ }))
     expect(screen.getByRole('dialog')).toHaveTextContent('•••••• EUR')

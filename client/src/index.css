@@ -330,6 +330,11 @@ button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
 .easyui-chart-control { padding:4px 8px; border-radius:999px; font-size:11px; color:hsl(var(--muted-foreground)); transition:background .15s,color .15s; }
 .easyui-chart-control:hover, .easyui-chart-control[aria-pressed='true'] { color:hsl(var(--foreground)); background:hsl(var(--secondary)); }
 .easyui-chart-control:disabled { cursor:default; opacity:.45; }
+/* Keep small comparison labels legible against the tinted summary cards. */
+:root {
+  --review-positive: color-mix(in srgb, hsl(var(--success)) 84%, hsl(var(--foreground)));
+  --review-negative: color-mix(in srgb, hsl(var(--destructive)) 74%, hsl(var(--foreground)));
+}
 .easyui-chart-positive { color:hsl(var(--success)); }
 .easyui-chart-negative { color:hsl(var(--destructive)); }
 @media (max-width:479px) { .easyui-area-card { padding:20px; } }

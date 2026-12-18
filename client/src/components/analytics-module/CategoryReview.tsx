@@ -4,18 +4,70 @@ import { ArrowDownUp, ChevronDown, ChevronRight, Shapes } from 'lucide-react'
 import { usePrivacy } from '../../context/PrivacyContext'
 import { cn } from '../../lib/utils'
 import { Change } from './SummaryCards'
-import { type Direction, type PeriodReview, type ReviewRow } from './period-review'
+import type { Direction, PeriodReview, ReviewRow } from './period-review'
+
+// Assign colors before sorting so the list doubles as the chart legend.
+function categoryShares(rows: ReviewRow[], total: number) {
+  let offset = 0
+  return new Map(rows.map((row, index) => {
+    const share = total ? row.current.value / total * 100 : 0
+    const slice = { row, offset, share, color: 'var(--chart-category-' + (index % 15 + 1) + ')' }
+    offset += share
+    return [row.id, slice]
+  }))
+}
+
+function CategoryRing({ slices, active, total, currency, period, onHighlight, onOpen }: {
+  period: PeriodReview['period']
+  slices: ReturnType<typeof categoryShares>
+  active: string | null
+  total: ReviewRow
+  currency: string
+  onHighlight: (id: string | null) => void
+  onOpen: (row: ReviewRow) => void
+}) {
+  const selected = active === null ? undefined : slices.get(active)
+  const highlighted = selected?.row ?? total
+  const label = total.metric === 'expense' ? 'Total spending' : 'Total income'
+  const visible = [...slices.values()].filter(slice => slice.share > 0)
+  return <div className="my-3 flex items-center gap-4 sm:gap-5">
+    <div className="relative size-24 shrink-0">
+      <svg viewBox="0 0 100 100" className="size-full -rotate-90" aria-hidden="true"
+        onPointerLeave={() => onHighlight(null)}>
+        {visible.map(({ row, share, offset, color }) => {
+          const gap = visible.length === 1 ? 0 : Math.min(0.65, share / 4)
+          return <circle key={row.id} cx="50" cy="50" r="40" fill="none" stroke={color} pathLength="100"
+            strokeWidth={active === row.id ? 18 : 14} strokeDasharray={String(share - gap) + ' 100'}
+            strokeDashoffset={-offset} opacity={selected?.share && active !== row.id ? 0.45 : 1}
+            className="cursor-pointer transition-opacity" onPointerEnter={() => onHighlight(row.id)}
+            onClick={() => onOpen(row)} />
+        })}
+      </svg>
+      <span className="pointer-events-none absolute inset-0 grid place-content-center text-center text-sm font-semibold tabular-nums">
+        {selected ? selected.share.toFixed(1) + '%' : visible.length}
+        {!selected && <span className="text-[10px] font-normal text-muted-foreground">active</span>}
+      </span>
+    </div>
+    <div className="min-w-0 tabular-nums">
+      <p className="truncate text-[13px] font-medium text-muted-foreground">{selected ? highlighted.name : label}</p>
+      <p className="break-words text-xl font-semibold tracking-tight">{formatReportAmount(highlighted.current.value)} <span className="text-xs font-medium text-muted-foreground">{currency}</span></p>
+      {highlighted.previous && <p className="text-xs text-muted-foreground"><Change row={highlighted} /> vs last {period}</p>}
+    </div>
+  </div>
+}
 
 export function CategoryReview({ review, currency, spending, income, onOpen }: {
   review: PeriodReview; currency: string; spending: boolean; income: boolean; onOpen: (row: ReviewRow) => void
 }) {
   const hidden = usePrivacy().privacyMode === 'hidden'
+  const [active, setActive] = useState<string | null>(null)
   const [chosen, setChosen] = useState<Direction>('expense')
   const [sortChanges, setSortChanges] = useState(false)
   const [expanded, setExpanded] = useState(false)
   if (!income && !spending) return null
   const side = !income ? 'expense' : !spending ? 'income' : chosen
   const { rows, total } = review[side]
+  const slices = categoryShares(rows, total.current.value)
   const change = (row: ReviewRow) => Math.abs(row.current.value - (row.previous?.value ?? 0))
   const byChange = review.previous && sortChanges
   const ordered = hidden ? [...rows].sort((a, b) => a.name.localeCompare(b.name))
@@ -25,7 +77,7 @@ export function CategoryReview({ review, currency, spending, income, onOpen }: {
     <div className="flex flex-wrap items-center justify-between gap-2">
       {income && spending ? <div role="group" aria-label="Breakdown type" className="flex rounded-lg bg-secondary/60 p-1">
         {(['expense', 'income'] as const).map(type => <button key={type} type="button" aria-pressed={side === type}
-          onClick={() => { setChosen(type); setExpanded(false) }}
+          onClick={() => { setChosen(type); setExpanded(false); setActive(null) }}
           className={cn('rounded-md px-3 py-1.5 text-[13px] font-medium', type === side ? 'bg-card shadow-sm' : 'text-muted-foreground hover:text-foreground')}>
           {type === 'expense' ? 'Spending' : 'Income'}
         </button>)}
@@ -37,24 +89,32 @@ export function CategoryReview({ review, currency, spending, income, onOpen }: {
     </div>
     {!rows.length ? <p className="py-12 text-center text-sm text-muted-foreground">No {side === 'income' ? 'income' : 'expenses'} in this period.</p> :
       <>
-        <div className="mt-4 mb-1 flex justify-between text-xs text-muted-foreground">
+        {!hidden && total.current.value > 0 && <CategoryRing period={review.period} slices={slices} total={total} active={active}
+          currency={currency} onHighlight={setActive} onOpen={onOpen} />}
+        <div className="mt-3 mb-1 flex justify-between text-xs text-muted-foreground">
           <h3>Category · {currency}</h3>
           {!hidden && <span>{review.previous ? 'Amount / Change' : 'Amount / Share'}</span>}
         </div>
         <ul className="divide-y">
           {(expanded ? ordered : ordered.slice(0, 5)).map(row => {
-            const share = total.current.value ? row.current.value / total.current.value * 100 : 0
+            const { share, color } = slices.get(row.id)!
             return <li key={row.id}><button type="button" onClick={() => onOpen(row)}
-              className="group flex min-h-14 w-full items-center gap-3 py-2.5 text-left text-sm hover:text-primary xl:py-3">
+              onPointerEnter={() => setActive(row.id)} onPointerLeave={() => setActive(null)}
+              onFocus={() => setActive(row.id)} onBlur={() => setActive(null)}
+              className={cn('group flex min-h-12 w-full items-center gap-3 py-1.5 text-left text-sm hover:text-primary',
+                !hidden && active === row.id && 'text-primary')}>
               <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-lg bg-secondary/70 text-base">
                 {row.icon || <Shapes className="size-4" />}
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block truncate font-medium">{row.name}</span>
-                {!hidden && <span className="relative mt-2 block h-1.5 rounded-full bg-secondary" aria-hidden>
-                  <span className={cn('block h-full rounded-full', side === 'expense' ? 'bg-primary' : 'bg-success')}
-                    style={{ width: row.current.value / peak * 100 + '%' }} />
-                  {!!row.previous?.value && <span className="absolute -top-0.5 h-2.5 w-0.5 rounded-full bg-foreground/90 ring-1 ring-card"
+                <span className="flex items-baseline gap-2">
+                  <span className="truncate font-medium">{row.name}</span>
+                  {!hidden && review.previous && <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">{share.toFixed(1)}%</span>}
+                </span>
+                {!hidden && <span className="relative mt-1.5 block h-1 rounded-full bg-secondary" aria-hidden>
+                  <span className="block h-full rounded-full"
+                    style={{ backgroundColor: color, width: row.current.value / peak * 100 + '%' }} />
+                  {!!row.previous?.value && <span className="absolute -top-0.5 h-2 w-0.5 rounded-full bg-foreground/90 ring-1 ring-card"
                     style={{ left: row.previous.value / peak * 100 + '%' }} />}
                 </span>}
               </span>
