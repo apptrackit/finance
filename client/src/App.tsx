@@ -19,6 +19,7 @@ import { useHasUnsavedChanges } from './navigation/UnsavedChanges'
 import { version as APP_VERSION } from '../../package.json'
 
 export type FinancePageContext = {
+  analyticsVisible?: boolean
   finance: ReturnType<typeof useFinanceData>
   masterCurrency: string
   investments: ReturnType<typeof useInvestmentData>
@@ -183,7 +184,7 @@ function App() {
         {initialLoading && <FinancePageLoader view={view} accounts={dataStatus.accounts.loaded ? finance.accounts : undefined}
           calendar={view === 'dashboard' && parseDashboardFilters(new URLSearchParams(search)).view === 'calendar'} />}
         <div hidden={initialLoading}>
-          <Outlet context={{ finance, masterCurrency, investments, outlook } satisfies FinancePageContext} />
+          <Outlet context={{ finance, masterCurrency, investments, outlook, analyticsVisible: navigationReady && visibleMenus.analytics } satisfies FinancePageContext} />
         </div>
       </main>
     </div>

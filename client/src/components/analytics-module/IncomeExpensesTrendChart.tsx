@@ -66,9 +66,11 @@ export const IncomeExpensesTrendChart = memo(function IncomeExpensesTrendChart({
 
   const formatCurrency = (value: number) => `${value.toLocaleString('hu-HU', {
     minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
+    maximumFractionDigits: 2,
   })} ${masterCurrency}`
 
+  // A bookmarked quarter/year can already be the automatic All Time grouping.
+  const selectedResolution = resolutionOptions.some(option => option.value === resolution) ? resolution : 'default'
   const hasValues = data.some(point => point.income > 0 || point.expenses > 0)
 
   return (
@@ -83,9 +85,10 @@ export const IncomeExpensesTrendChart = memo(function IncomeExpensesTrendChart({
                   <button
                     key={option.value}
                     type="button"
+                    aria-pressed={selectedResolution === option.value}
                     onClick={() => onResolutionChange?.(option.value)}
                     className={`rounded-md px-2 py-1 text-[11px] font-medium transition-colors sm:px-2.5 ${
-                      resolution === option.value
+                      selectedResolution === option.value
                         ? 'bg-primary text-primary-foreground shadow-sm'
                         : 'text-muted-foreground hover:bg-secondary hover:text-foreground'
                     }`}

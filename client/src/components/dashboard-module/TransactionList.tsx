@@ -1,7 +1,7 @@
 import { TradeEditor } from '../investments-module/TradeEditor'
 import type { TradeEdit } from '../investments-module/trade-editor'
 import { LegacyTradeDetails } from '../investments-module/LegacyTradeDetails'
-import type { TradeFacts } from '../../../../shared/investment-trade'
+import { postedPayments, type PostedPayment, type Transaction } from './posted-payments'
 import type { HoldingFields } from '../../../../shared/holding'
 import type { DashboardFilters, FilterChange } from '../../navigation/filters'
 import { useUnsavedChanges } from '../../navigation/UnsavedChanges'
@@ -14,7 +14,7 @@ import { AccountFilterSelect } from '../common/AccountFilterSelect'
 import { Select } from '../common/select'
 import { Card, CardContent, CardHeader, CardTitle } from '../common/card'
 import { Modal } from '../common/modal'
-import { Plus, ArrowDownLeft, ArrowUpRight, Receipt, Pencil, Trash2, Check, ArrowRightLeft, ChevronDown, MoreHorizontal, SlidersHorizontal, Split, Search, Clock, AlertCircle, Loader2, ClipboardList } from 'lucide-react'
+import { CalendarDays, List, Plus, X, ArrowDownLeft, ArrowUpRight, Receipt, Pencil, Trash2, Check, ArrowRightLeft, ChevronDown, MoreHorizontal, SlidersHorizontal, Split, Search, Clock, AlertCircle, Loader2, ClipboardList } from 'lucide-react'
 import { format, startOfMonth, endOfMonth, differenceInCalendarDays, parseISO } from 'date-fns'
 import { API_BASE_URL, apiFetch } from '../../config'
 import { usePrivacy } from '../../context/PrivacyContext'
@@ -22,38 +22,12 @@ import { useAlert } from '../../context/AlertContext'
 import { SplitLinesEditor } from './SplitLinesEditor'
 import { resolveSplit, SPLIT_PRECISION_ERROR, startSplit, newSplitLine, toSplitPayloadLines, type SplitLineDraft } from '../../lib/transaction-split'
 import { AmountInput } from '../common/amount-input'
-import { formatAmount, formatCalculatedAmount, formatStoredCashAmount, parseAmount, sumAmounts } from '../../lib/amount'
+import { formatAmount, formatCalculatedAmount, formatReportAmount, formatStoredCashAmount, parseAmount, sumAmounts } from '../../lib/amount'
 import { cashAccountPickerLabel } from '../../lib/cash-account-label'
-import type { PendingKind } from '../../lib/transaction-review'
 import { getMcpReviewItems, hasPossibleDuplicateFlag, isMcpReviewTransaction } from '../../lib/transaction-review'
 import { TransactionCalendar } from './TransactionCalendar'
 import { TransferForm, type TransferAccount, type TransferFormData } from './TransferForm'
 import { cn } from '../../lib/utils'
-
-type Transaction = TradeFacts & {
-  id: string
-  account_id: string
-  category_id?: string | null
-  amount: number
-  quantity?: number
-  price?: number
-  description?: string | null
-  date: string
-  linked_transaction_id?: string
-  exclude_from_estimate?: boolean
-  status?: 'posted' | 'pending' | 'cancelled'
-  occurrence_date?: string | null
-  estimated_amount?: number | null
-  pending_kind?: PendingKind | null
-  review_batch_id?: string | null
-  review_flags?: unknown
-  confirmed_at?: number | null
-  cancelled_at?: number | null
-  created_at?: number | null
-  updated_at?: number | null
-  split_id?: string | null
-  split_description?: string | null
-}
 
 // Every transaction list endpoint returns rows newest first (rowid DESC), so a split's
 // lines arrive in reverse entry order. Restore the order they were entered in.
@@ -1141,6 +1115,7 @@ export function TransactionList({
   }
 
   const matchesSearch = (tx: Transaction): boolean => {
+    if (!searchQuery.trim()) return true
     // The shared split description (payee) is searchable alongside each line's note.
     return matchesTransaction(searchQuery, tx.split_description ? { ...tx, description: [tx.description, tx.split_description].filter(Boolean).join(' ') } : tx, accounts, categories)
   }
@@ -1277,22 +1252,13 @@ export function TransactionList({
     </div>
   )
 
-  // Group transactions by date
-  const groupedTransactions = transactions.reduce((groups, tx) => {
-    const date = tx.date
-    if (!groups[date]) groups[date] = []
-    groups[date].push(tx)
-    return groups
-  }, {} as Record<string, Transaction[]>)
-
-  const sortedDates = Object.keys(groupedTransactions).sort((a, b) => 
-    new Date(b).getTime() - new Date(a).getTime()
-  )
+  const accountById = new Map(accounts.map(account => [account.id, account]))
+  const isCashFlow = (tx: Transaction) => !tx.linked_transaction_id && accountById.get(tx.account_id)?.type !== 'investment'
 
   const applyFilters = (tx: Transaction) => {
     const catMatch = categoryFilter === 'all' ? true
-      : categoryFilter === 'all-expenses' ? (tx.amount < 0 && !tx.linked_transaction_id)
-      : categoryFilter === 'all-income' ? (tx.amount > 0 && !tx.linked_transaction_id)
+      : categoryFilter === 'all-expenses' ? (tx.amount < 0 && isCashFlow(tx))
+      : categoryFilter === 'all-income' ? (tx.amount > 0 && isCashFlow(tx))
       : categoryFilter === 'transfer' ? !!tx.linked_transaction_id
       : tx.category_id === categoryFilter
     return matchesAccount(tx) && catMatch && matchesSearch(tx)
@@ -1311,7 +1277,6 @@ export function TransactionList({
       return [{ ...group[0], id: `split:${tx.split_id}`, description: tx.split_description, amount: sumAmounts(group.map(line => line.amount)), splitGroup: group }]
     })
   }
-  const standardPendingCount = visibleUpcomingTransactions.filter(tx => !isMcpReviewTransaction(tx) && matchesAccount(tx)).length
   const mcpReviewTransactions = groupPendingSplits(getMcpReviewItems(visibleUpcomingTransactions, applyFilters))
     .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
   const mcpReviewCount = mcpReviewTransactions.length
@@ -1325,55 +1290,10 @@ export function TransactionList({
 
   const readyTransactions = pendingFilteredTransactions.filter(tx => tx.date <= today)
   const futureTransactions = pendingFilteredTransactions.filter(tx => tx.date > today)
-  const filteredPostedTransactions = transactions.filter(applyFilters)
-  const totalFilteredCount = filteredPostedTransactions.length
-    + pendingFilteredTransactions.length
-    + mcpReviewTransactions.length
-
-  // Helper to process transactions and merge transfers
-  const processTransactions = (txs: Transaction[]) => {
-    const processed: (Transaction & { relatedTx?: Transaction; splitGroup?: Transaction[] })[] = []
-    const skipIds = new Set<string>()
-    const seenSplits = new Set<string>()
-
-    txs.forEach(tx => {
-      if (skipIds.has(tx.id)) return
-
-      if (tx.split_id) {
-        // A split shows as one row with the full total, even when a filter matched only some of its lines.
-        if (seenSplits.has(tx.split_id)) return
-        seenSplits.add(tx.split_id)
-        const group = inEntryOrder(transactions.filter(line => line.split_id === tx.split_id))
-        const lines = group.length > 0 ? group : [tx]
-        processed.push({ ...lines[0], id: `split:${tx.split_id}`, description: tx.split_description, amount: sumAmounts(lines.map(line => line.amount)), splitGroup: lines })
-        return
-      }
-
-      if (tx.linked_transaction_id) {
-        const related = txs.find(t => t.id === tx.linked_transaction_id)
-          ?? transactions.find(t => t.id === tx.linked_transaction_id)
-        if (related) {
-          // Found the pair.
-          // We prefer to show the outgoing one (negative) as the main one
-          if (tx.quantity !== undefined ? tx.quantity < 0 : tx.amount < 0) {
-             processed.push({ ...tx, relatedTx: related })
-             skipIds.add(related.id)
-          } else {
-             // Current is incoming. Use related (outgoing) as base.
-             processed.push({ ...related, relatedTx: tx })
-             skipIds.add(related.id)
-          }
-        } else {
-          // Linked tx not found in this list
-          processed.push(tx)
-        }
-      } else {
-        processed.push(tx)
-      }
-    })
-    
-    return processed
-  }
+  const filteredPostedTransactions = transactions.filter(tx => (tx.status ?? 'posted') === 'posted' && applyFilters(tx))
+  const payments = postedPayments(transactions, filteredPostedTransactions)
+  const totalFilteredCount = payments.length + pendingFilteredTransactions.length + mcpReviewCount
+  const standardPendingCount = pendingFilteredTransactions.length
 
   const renderRecentBadge = (tx: Transaction) => {
     const recentLabel = getRecentTransactionLabel(tx, badgeNow)
@@ -1395,18 +1315,63 @@ export function TransactionList({
       : formatStoredCashAmount(amount)
     return `${signed ? value > 0 ? '+' : value < 0 ? '−' : '' : ''}${formatted} ${unitLabel || getAccountCurrency(accountId)}`
   }
-  const convertedAmount = (value: number | null) => value === null ? 'Total unavailable' : privacyMode === 'hidden' ? '••••••' : `${value > 0 ? '+' : value < 0 ? '−' : ''}${formatCalculatedAmount(Math.abs(value), { maximumFractionDigits: 2 }).replace('.', ',')} ${masterCurrency}`
+  const convertedAmount = (value: number | null) => value === null ? 'Total unavailable' : privacyMode === 'hidden' ? '••••••' : `${formatReportAmount(value, true)} ${masterCurrency}`
   const convertCash = (tx: Transaction) => {
-    const account = accounts.find(a => a.id === tx.account_id)
+    const account = accountById.get(tx.account_id)
     if (!account || account.type === 'investment') return null
     return convertToMasterCurrency ? convertToMasterCurrency(tx.amount, tx.account_id) : account.currency === masterCurrency ? tx.amount : null
   }
-  const cashFlowTransactions = (items: Transaction[]) => items.filter(tx =>
-    !tx.linked_transaction_id && accounts.find(account => account.id === tx.account_id)?.type !== 'investment')
   const sumCash = (items: Transaction[]) => {
-    const values = cashFlowTransactions(items).map(convertCash)
-    return values.some(value => value === null) ? null : values.reduce<number>((sum, value) => sum + value!, 0)
+    const values: number[] = []
+    for (const tx of items) {
+      if (!isCashFlow(tx)) continue
+      const value = convertCash(tx)
+      if (value === null) return null
+      values.push(value)
+    }
+    return sumAmounts(values)
   }
+
+  // Never rank shares against cash or compare face values across currencies.
+  // Use the selected leg of a transfer, otherwise prefer outgoing cash.
+  function cashSide(tx: PostedPayment): PostedPayment {
+    const other = tx.relatedTx
+    if (other && (other.account_id === accountFilter || accountById.get(tx.account_id)?.type === 'investment')) {
+      return { ...other, relatedTx: tx }
+    }
+    return tx.matchingAmount === undefined ? tx : { ...tx, amount: tx.matchingAmount }
+  }
+  if (sortOrder === 'date') {
+    payments.sort((a, b) => b.date.localeCompare(a.date))
+  } else {
+    const values = new Map(payments.map(tx => [tx.id, convertCash(cashSide(tx))]))
+    payments.sort((a, b) => {
+      const left = values.get(a.id)
+      const right = values.get(b.id)
+      if (left == null || right == null) return Number(left == null) - Number(right == null)
+      return (Math.abs(left) - Math.abs(right)) * (sortOrder === 'amount-high' ? -1 : 1)
+    })
+  }
+  const calendarPayments = transactionView === 'calendar'
+    ? payments.map(cashSide).filter(tx => accountById.get(tx.account_id)?.type !== 'investment') : null
+  const shown = showAllTransactions ? payments : payments.slice(0, DISPLAY_LIMIT)
+  const days = new Map<string, PostedPayment[]>()
+  const cashByDay = new Map<string, Transaction[]>()
+  if (sortOrder === 'date' && transactionView === 'list') {
+    for (const tx of shown) {
+      const group = days.get(tx.date) ?? []
+      group.push(tx)
+      days.set(tx.date, group)
+    }
+    // Include every matching line on a visible day, even across a page break.
+    for (const tx of filteredPostedTransactions) {
+      if (!days.has(tx.date) || !isCashFlow(tx)) continue
+      const rows = cashByDay.get(tx.date) ?? []
+      rows.push(tx)
+      cashByDay.set(tx.date, rows)
+    }
+  }
+
   const reviewTransactions = [...readyTransactions, ...mcpReviewTransactions].sort((a, b) => b.date.localeCompare(a.date))
   const reviewDateGroups = reviewTransactions.reduce((groups, tx) => {
     const items = groups.get(tx.date) ?? []
@@ -1529,12 +1494,12 @@ export function TransactionList({
       onClick={event => { event.stopPropagation(); setExpandedSplits(prev => { const next = new Set(prev); if (!next.delete(id)) next.add(id); return next }) }}><ChevronDown className={cn('h-4 w-4 transition-transform', expanded && 'rotate-180')} /></button>
   }
 
-  const renderPostedTransaction = (tx: Transaction & { relatedTx?: Transaction; splitGroup?: Transaction[] }) => {
+  const renderPostedTransaction = (tx: PostedPayment) => {
     const related = tx.relatedTx
     const transfer = !!tx.linked_transaction_id
     const group = tx.splitGroup
     const account = accounts.find(a => a.id === tx.account_id)
-    const converted = !transfer && account?.currency !== masterCurrency ? convertCash(tx) : null
+    const converted = !transfer && account?.currency !== masterCurrency ? convertCash(cashSide(tx)) : null
     const expanded = !!group && expandedSplits.has(tx.id)
     const canChange = !isLocked(tx.account_id) && !(related && isLocked(related.account_id))
     return <div key={tx.id} className="group flex flex-wrap items-center gap-3 rounded-lg px-1 py-2 hover:bg-secondary/40 max-sm:cursor-pointer sm:px-2" onClick={() => setActiveTxId(activeTxId === tx.id ? null : tx.id)}>
@@ -1545,7 +1510,8 @@ export function TransactionList({
       </div>
       {/* Amount on top, row actions stacked below it, so amounts sit at the card edge on every row. */}
       <div className="flex max-w-full flex-col items-end gap-0.5 self-start text-right tabular-nums">
-        <div className="flex items-center gap-1"><p className={cn('text-sm font-semibold', !transfer && tx.amount > 0 ? 'text-success' : 'text-foreground')}>{nativeAmount(account?.type === 'investment' && tx.quantity !== undefined ? tx.quantity : tx.amount, tx.account_id, !transfer, tx.asset_event ? 'ITEM' : undefined)}</p>{renderSplitChevron(group ? tx.id : null)}</div>
+        <div className="flex items-center gap-1"><p className={cn('text-sm font-semibold', !transfer && tx.amount > 0 ? 'text-success' : 'text-foreground')}>{nativeAmount(account?.type === 'investment' && tx.quantity !== undefined ? tx.quantity : tx.matchingAmount ?? tx.amount, tx.account_id, !transfer, tx.asset_event ? 'ITEM' : undefined)}</p>{renderSplitChevron(group ? tx.id : null)}</div>
+        {tx.matchingAmount !== undefined && <p className="pr-6 text-xs text-muted-foreground">of {nativeAmount(tx.amount, tx.account_id, false)}</p>}
         {related ? <p className="pr-6 text-xs text-muted-foreground">→ {nativeAmount(related.quantity ?? related.amount, related.account_id, false, related.asset_event ? 'ITEM' : undefined)}</p> : !transfer && account?.type === 'cash' && account.currency !== masterCurrency && <p className="pr-6 text-xs text-muted-foreground">{privacyMode === 'hidden' ? '••••••' : converted === null ? 'Conversion unavailable' : `≈ ${convertedAmount(Math.abs(converted)).replace(/^\+/, '')}`}</p>}
         {canChange && <div className={cn("-mr-2 items-center sm:flex sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100", activeTxId === tx.id ? "flex" : "hidden")}>
         <Button size="icon" variant="ghost" className="h-11 w-9 sm:h-8 sm:w-8" aria-label={account?.type==='investment'&&!tx.linked_transaction_id?'Confirm historical trade details':transfer ? 'Edit transfer' : group ? 'Edit split' : 'Edit transaction'} onClick={event => { event.stopPropagation(); handleEdit(tx) }}><Pencil className="h-3.5 w-3.5" /></Button>
@@ -1576,6 +1542,24 @@ export function TransactionList({
     }
   }
 
+  const activeFilters: { name: string; label: string; reset: Partial<TransactionFilters> }[] = []
+  if (accountFilter !== 'all') {
+    const account = accountById.get(accountFilter)
+    activeFilters.push({ name: 'account', label: account ? `${account.name} · ${account.currency}` : 'Selected account', reset: { account: 'all' } })
+  }
+  if (categoryFilter !== 'all') {
+    const label = categoryFilter === 'all-expenses' ? 'Expenses' : categoryFilter === 'all-income' ? 'Income'
+      : categoryFilter === 'transfer' ? 'Transfers' : getCategoryName(categoryFilter)
+    activeFilters.push({ name: 'category', label, reset: { category: 'all' } })
+  }
+  if (searchQuery.trim()) {
+    activeFilters.push({ name: 'search', label: privacyMode === 'hidden' ? 'Search' : '“' + searchQuery.trim() + '”', reset: { search: '' } })
+  }
+  const showPostedNet = activeFilters.length > 0 && filteredPostedTransactions.some(isCashFlow)
+  if (sortOrder !== 'date') {
+    activeFilters.push({ name: 'sort', label: sortOrder === 'amount-high' ? 'High to low' : 'Low to high', reset: { sort: 'date' } })
+  }
+
   const filterControls = (
     { account, category: selectedCategory, sort, search }: TransactionFilters,
     onChange: (patch: Partial<TransactionFilters>) => void,
@@ -1603,17 +1587,47 @@ export function TransactionList({
     <Card className={composerOnly ? "contents" : undefined}>
       {!composerOnly && <CardHeader className="space-y-0 p-0 sm:p-0">
         <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3 sm:px-5">
-          <div className="min-w-0 flex-1"><CardTitle className="text-[15px]">Transactions</CardTitle><p className="mt-1 text-xs text-muted-foreground">{processTransactions(transactions.filter(matchesAccount)).length} posted{standardPendingCount > 0 ? ` · ${standardPendingCount} upcoming` : ''}{mcpReviewCount > 0 ? ` · ${mcpReviewCount} MCP drafts` : ''}</p></div>
+          <div className="min-w-0 flex-1"><CardTitle className="text-[15px]">Transactions</CardTitle><p className="mt-1 text-xs text-muted-foreground">{calendarPayments?.length ?? payments.length} posted{transactionView === 'list' && standardPendingCount > 0 ? ` · ${standardPendingCount} upcoming` : ''}{transactionView === 'list' && mcpReviewCount > 0 ? ` · ${mcpReviewCount} MCP drafts` : ''}</p></div>
+          <div className="flex items-center gap-1.5 sm:hidden">
+            <button type="button" aria-haspopup="dialog" aria-expanded={filtersOpen}
+              onClick={() => setFilterDraft(appliedFilters)}
+              className="flex min-h-10 items-center gap-1.5 rounded-lg border px-2.5 text-[13px] text-muted-foreground hover:bg-secondary">
+              <SlidersHorizontal className="size-4" /><span className="max-[360px]:sr-only">Filters</span>
+            </button>
+            <button type="button" onClick={() => transactionView === 'calendar' ? setTransactionView('list') : openCalendar()}
+              aria-label={transactionView === 'calendar' ? 'List view' : 'Calendar view'}
+              className="grid size-10 place-items-center rounded-lg border text-muted-foreground hover:bg-secondary">
+              {transactionView === 'calendar' ? <List className="size-4" /> : <CalendarDays className="size-4" />}
+            </button>
+          </div>
           <div className="hidden rounded-lg border border-border p-0.5 sm:inline-flex" role="group" aria-label="Transaction view">
             <button type="button" onClick={() => setTransactionView('list')} aria-pressed={transactionView === 'list'} className={cn('min-h-9 rounded-md px-2 text-xs sm:px-3', transactionView === 'list' ? 'bg-secondary font-medium' : 'text-muted-foreground')}>List</button>
             <button type="button" onClick={openCalendar} aria-pressed={transactionView === 'calendar'} className={cn('min-h-9 rounded-md px-2 text-xs sm:px-3', transactionView === 'calendar' ? 'bg-secondary font-medium' : 'text-muted-foreground')}>Calendar</button>
           </div>
           <Button onClick={() => isAdding ? handleCancel() : handleOpenForm()} size="sm" className="hidden h-10 px-3 sm:inline-flex"><Plus className="mr-1 h-4 w-4" />New</Button>
         </div>
-        <div className="flex items-center justify-between border-b border-border px-4 py-2 sm:hidden"><button type="button" aria-haspopup="dialog" aria-expanded={filtersOpen} onClick={() => setFilterDraft(appliedFilters)} className="flex min-h-11 items-center gap-2 text-[13px] text-muted-foreground"><SlidersHorizontal className="h-4 w-4" />Filters{accountFilter !== 'all' || categoryFilter !== 'all' || sortOrder !== 'date' || searchQuery ? ' · active' : ''}</button><button type="button" onClick={() => transactionView === 'calendar' ? setTransactionView('list') : openCalendar()} className="min-h-10 px-2 text-[13px] text-muted-foreground">{transactionView === 'calendar' ? 'List view' : 'Calendar view'}</button></div>
         <div className="hidden flex-wrap items-center gap-2 border-b border-border px-5 py-3 sm:flex">
           {filterControls(appliedFilters, applyFilterChanges)}
         </div>
+        {activeFilters.length > 0 && <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border-b border-border bg-secondary/20 px-4 py-2 text-xs sm:px-5">
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5" role="group" aria-label="Applied transaction filters">
+            {activeFilters.map(({ name, label, reset }) => (
+              <button key={name} type="button" aria-label={`Remove ${name} filter ${label}`} onClick={() => applyFilterChanges(reset)}
+                className="inline-flex min-h-9 min-w-0 max-w-full items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 hover:bg-secondary sm:min-h-8">
+                <span className="max-w-44 truncate">{label}</span><X className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+              </button>
+            ))}
+            {activeFilters.length > 1 && <button type="button" className="min-h-9 px-1 text-muted-foreground hover:text-foreground sm:min-h-8"
+              onClick={() => applyFilterChanges({ account: 'all', category: 'all', sort: 'date', search: '' })}>Clear all</button>}
+          </div>
+          {showPostedNet && <p className="flex flex-wrap items-baseline gap-x-2 py-1 text-muted-foreground" aria-live="polite"
+            title="Matching posted income less expenses, excluding transfers and investment trades">
+            Posted net
+            <strong aria-label="Filtered posted net" className="text-sm font-semibold tabular-nums text-foreground">
+              {convertedAmount(sumCash(filteredPostedTransactions))}
+            </strong>
+          </p>}
+        </div>}
       </CardHeader>}
 
       {!composerOnly && filterDraft && (
@@ -1845,14 +1859,14 @@ export function TransactionList({
       </Modal>
 
       {!composerOnly && <CardContent className="p-3 sm:p-5">
-        {transactionView === 'calendar' && accountFilter !== 'all' && !loading && filteredPostedTransactions.length === 0 &&
+        {calendarPayments && accountFilter !== 'all' && !loading && calendarPayments.length === 0 &&
           <div className="mb-3 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
             <p>No matching posted transactions for this account.</p>
             <Button variant="outline" size="sm" onClick={() => setAccountFilter('all')}>Show all accounts</Button>
           </div>}
-        {transactionView === 'calendar' ? <TransactionCalendar transactions={filteredPostedTransactions} linkedTransactions={accountFilter !== 'all' ? transactions : undefined}
-          accountFiltered={accountFilter !== 'all'} accounts={accounts} currentMonth={currentMonth} privacyMode={privacyMode}
-          getCategoryName={getCategoryName} getCategoryIcon={getCategoryIcon} getAccountName={getAccountName} getAccountCurrency={getAccountCurrency} convertToMasterCurrency={convertToMasterCurrency} masterCurrency={masterCurrency} sortOrder={sortOrder} />
+        {calendarPayments ? <TransactionCalendar key={format(currentMonth, 'yyyy-MM')}
+          transactions={calendarPayments} currentMonth={currentMonth} privacyMode={privacyMode}
+          getCategoryName={getCategoryName} getCategoryIcon={getCategoryIcon} getAccountName={getAccountName} getAccountCurrency={getAccountCurrency} convertToMasterCurrency={convertToMasterCurrency} masterCurrency={masterCurrency} />
         : <div className="space-y-4">
           {reviewTransactions.length > 0 && <section aria-labelledby="review-heading" className={cn(
             'overflow-hidden rounded-xl border',
@@ -1879,30 +1893,29 @@ export function TransactionList({
             {confirmationBalancePreviews.length > 0 && <div role="region" aria-label="Confirmation balance preview" className="border-t border-border bg-background/40 px-4 py-3 text-xs text-muted-foreground"><p className="mb-1 font-medium">If all ready transactions are confirmed</p><div className="grid gap-y-1 sm:flex sm:flex-wrap sm:gap-x-4">{confirmationBalancePreviews.map(({ account, acceptedBalance }) => <p key={account.id}>{account.name}: {previewBalance(account.balance, account.id)} → {previewBalance(acceptedBalance, account.id)}</p>)}</div></div>}
           </section>}
           {futureTransactions.length > 0 && <section className="overflow-hidden rounded-xl border border-border">
-            <button type="button" aria-expanded={upcomingOpen} aria-controls="future-transactions" onClick={() => setUpcomingOpen(!upcomingOpen)} className="flex min-h-14 w-full flex-wrap items-center gap-2 px-4 py-3 text-left text-sm">
-              <Clock className="h-4 w-4 shrink-0 text-muted-foreground" /><span className="font-semibold">{futureTransactions.length} upcoming</span><span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">next {futureTransactions[0].description || getCategoryName(futureTransactions[0].category_id)} · {format(parseISO(futureTransactions[0].date), 'MMM d')}</span><span className="text-xs tabular-nums">{convertedAmount(sumCash(futureTransactions))}</span><ChevronDown className={cn('h-4 w-4 text-muted-foreground', upcomingOpen && 'rotate-180')} />
+            <button type="button" aria-expanded={upcomingOpen} aria-controls="future-transactions" onClick={() => setUpcomingOpen(!upcomingOpen)} className="flex min-h-14 w-full items-center gap-2 px-4 py-3 text-left text-sm max-[380px]:gap-1.5 max-[380px]:px-2.5">
+              <Clock className="size-4 shrink-0 text-muted-foreground" />
+              <span className="font-semibold">{futureTransactions.length} upcoming</span>
+              <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+                <span className="max-sm:hidden">next {futureTransactions[0].description || getCategoryName(futureTransactions[0].category_id)} · </span>
+                <span className="max-[380px]:hidden">{format(parseISO(futureTransactions[0].date), 'MMM d')}</span>
+              </span>
+              <span className="min-w-0 break-words text-right text-xs tabular-nums">{convertedAmount(sumCash(futureTransactions))}</span>
+              <ChevronDown className={cn('size-4 shrink-0 text-muted-foreground', upcomingOpen && 'rotate-180')} />
             </button>
             {upcomingOpen && <div id="future-transactions">{futureTransactions.map(tx => renderPendingTransaction(tx, false))}</div>}
           </section>}
-          {(() => {
-            const allProcessed = sortOrder === 'date' ? sortedDates.flatMap(date => processTransactions(groupedTransactions[date].filter(applyFilters))) : processTransactions(filteredPostedTransactions).sort((a, b) => sortOrder === 'amount-high' ? Math.abs(b.amount) - Math.abs(a.amount) : Math.abs(a.amount) - Math.abs(b.amount))
-            const shown = showAllTransactions ? allProcessed : allProcessed.slice(0, DISPLAY_LIMIT)
-            return <>
-              {sortOrder === 'date' ? sortedDates.map(date => {
-                const items = shown.filter(tx => tx.date === date)
-                if (!items.length) return null
-                const dailyCashFlow = cashFlowTransactions(groupedTransactions[date].filter(applyFilters))
-                return <section key={date} aria-label={format(parseISO(date), 'EEEE, MMM d, yyyy')}>
-                  <div className="mb-1 flex flex-wrap items-baseline gap-x-4 gap-y-1 border-b border-border/60 px-1 pb-2 text-xs text-muted-foreground">
-                    <h3>{format(parseISO(date), 'EEE, MMM d, yyyy')}</h3>
-                    {dailyCashFlow.length > 0 && <span className="whitespace-nowrap text-[11px] tabular-nums" aria-label="Daily total" title="Income less spending; transfers and investment trades excluded">{convertedAmount(sumCash(dailyCashFlow))}</span>}
-                  </div>
-                  {items.map(renderPostedTransaction)}
-                </section>
-              }) : shown.map(renderPostedTransaction)}
-              {allProcessed.length > DISPLAY_LIMIT && <div className="pt-2 text-center"><Button variant="outline" size="sm" onClick={() => setShowAllTransactions(!showAllTransactions)}>{showAllTransactions ? 'Show Less' : `Show All (${allProcessed.length - DISPLAY_LIMIT} more)`}</Button></div>}
-            </>
-          })()}
+          {sortOrder === 'date' ? Array.from(days, ([date, items]) => {
+            const dailyCashFlow = cashByDay.get(date)
+            return <section key={date} aria-label={format(parseISO(date), 'EEEE, MMM d, yyyy')}>
+              <div className="mb-1 flex flex-wrap items-baseline gap-x-4 gap-y-1 border-b border-border/60 px-1 pb-2 text-xs text-muted-foreground">
+                <h3>{format(parseISO(date), 'EEE, MMM d, yyyy')}</h3>
+                {dailyCashFlow && <span className="whitespace-nowrap text-[11px] tabular-nums" aria-label="Daily total" title="Income less spending, excluding transfers and investment trades">{convertedAmount(sumCash(dailyCashFlow))}</span>}
+              </div>
+              {items.map(renderPostedTransaction)}
+            </section>
+          }) : shown.map(renderPostedTransaction)}
+          {payments.length > DISPLAY_LIMIT && <div className="pt-2 text-center"><Button variant="outline" size="sm" onClick={() => setShowAllTransactions(!showAllTransactions)}>{showAllTransactions ? 'Show Less' : `Show All (${payments.length - DISPLAY_LIMIT} more)`}</Button></div>}
           {loading && transactions.length === 0 && upcomingTransactions.length === 0 && <div role="status" className="py-8 text-center text-sm text-muted-foreground">Loading transactions…</div>}
           {!loading && totalFilteredCount === 0 && !isAdding && <div className="py-12 text-center">
             <Receipt className="mx-auto mb-3 h-8 w-8 text-muted-foreground" /><p className="text-sm text-muted-foreground">{accountFilter !== 'all' ? 'No matching transactions for this account' : transactions.length === 0 && upcomingTransactions.length === 0 ? 'No transactions yet' : 'No transactions found'}</p>

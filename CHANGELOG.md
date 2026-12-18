@@ -6,6 +6,7 @@ Intermediate package/UI version bumps are grouped under the next published GitHu
 
 ## Unreleased
 
+- See upcoming cash balances and account shortfalls on Dashboard. Filtered totals and calendar activity now reflect matching payments. Compare spending and income in Analytics, open the entries behind each change, and project upcoming payments without changing past balances. [#221](https://github.com/apptrackit/finance/issues/221)
 - Plan variable bills and paychecks, link previous payments, and confirm the actual amount in Dashboard. Payment history compares estimates with posted amounts. Apply migration `022-recurring-confirmation.sql` before updating the API and MCP Workers. [#219](https://github.com/apptrackit/finance/issues/219)
 
 ## v4.3 — 2026-12-05

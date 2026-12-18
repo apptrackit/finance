@@ -27,7 +27,8 @@ export function DashboardPeriodPicker({ filters, onChange }: { filters: Dashboar
     <div className="flex min-h-10 items-center overflow-hidden rounded-[10px] border border-border bg-card text-sm">
       {filters.range !== 'allTime' && <button type="button" aria-label="Previous period" onClick={() => step(-1)} className="finance-icon-button h-10 w-10 rounded-none"><ChevronLeft className="h-4 w-4" /></button>}
       <button type="button" aria-label={`Choose period: ${label}`} aria-expanded={open} onClick={() => setOpen(!open)} className="flex min-h-10 min-w-0 items-center gap-2 border-x border-border px-3 font-medium hover:bg-secondary">
-        <Calendar className="h-4 w-4 shrink-0 text-muted-foreground" /><span>{label}</span>
+        <Calendar className="h-4 w-4 shrink-0 text-muted-foreground max-[360px]:hidden" />
+        <span className="max-[360px]:text-xs">{label}</span>
       </button>
       {filters.range !== 'allTime' && <button type="button" aria-label="Next period" onClick={() => step(1)} className="finance-icon-button h-10 w-10 rounded-none"><ChevronRight className="h-4 w-4" /></button>}
     </div>

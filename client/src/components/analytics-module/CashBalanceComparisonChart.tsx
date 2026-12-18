@@ -10,7 +10,7 @@ import type { CashBalanceComparison, CashBalanceComparisonPoint, CashBalanceComp
 function ComparisonReadout({ point, currency, unit }: { point: CashBalanceComparisonPoint; currency: string; unit: CashBalanceComparisonUnit }) {
   const { privacyMode } = usePrivacy()
   const hidden = privacyMode === 'hidden'
-  const amount = (value: number, signed = false) => hidden ? '••••••' : `${signed && value > 0 ? '+' : ''}${value.toLocaleString('hu-HU', { maximumFractionDigits: 0 })} ${currency}`
+  const amount = (value: number, signed = false) => hidden ? '••••••' : `${signed && value > 0 ? '+' : ''}${value.toLocaleString('hu-HU', { maximumFractionDigits: 2 })} ${currency}`
   const delta = comparisonDelta(point.selected, point.previous)
   return (
     <div className="space-y-1.5 text-xs">
@@ -77,7 +77,7 @@ export function CashBalanceComparisonChart({ comparison, currency, title, contro
         <div className="min-w-0" aria-live="polite" aria-atomic="true">
           <h3 className="text-[13px] font-normal text-muted-foreground">{title}</h3>
           <p className="mt-0.5 text-2xl font-semibold tracking-tight tabular-nums sm:text-3xl">
-            {!delta ? '–' : hidden ? '••••••' : `${delta.amount > 0 ? '+' : ''}${delta.amount.toLocaleString('hu-HU', { maximumFractionDigits: 0 })} ${currency}`}
+            {!delta ? '–' : hidden ? '••••••' : `${delta.amount > 0 ? '+' : ''}${delta.amount.toLocaleString('hu-HU', { maximumFractionDigits: 2 })} ${currency}`}
           </p>
           {/* One line, like the balance readout, so the card height never changes. */}
           <p className="mt-1 truncate text-xs tabular-nums sm:text-[13px]">

@@ -18,6 +18,12 @@ vi.mock('./IncomeExpensesTrendChart', () => ({
     <div data-testid="income-expenses-trend" data-income={data.reduce((total, point) => total + point.income, 0)} />
   ),
 }))
+vi.mock('./IncomeChart', () => ({
+  IncomeChart: ({ data }: { data: unknown[] }) => <div data-testid="income-bars" data-points={JSON.stringify(data)} />,
+}))
+vi.mock('./ExpensesChart', () => ({
+  ExpensesChart: ({ data }: { data: unknown[] }) => <div data-testid="expense-bars" data-points={JSON.stringify(data)} />,
+}))
 vi.mock('./NetWorthTrendChart', () => ({
   NetWorthTrendChart: ({ data, comparison, comparisonDisabledReason, controls }: { controls?: ReactNode; data: Array<{ date: string; balance: number }>; comparison?: CashBalanceComparison; comparisonDisabledReason?: string }) => (
     <div data-testid="cash-trend" data-points={JSON.stringify(data)} data-comparison={JSON.stringify(comparison)} data-disabled-reason={comparisonDisabledReason}>{controls}</div>
@@ -65,6 +71,21 @@ describe('Analytics Projected mode', () => {
 
   afterEach(() => {
     vi.useRealTimers()
+  })
+
+  it('keeps Customize out of keyboard navigation until opened and persists independent breakdown switches', () => {
+    renderAnalytics()
+    expect(screen.queryByRole('switch')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Customize' }))
+    const panel = within(screen.getByRole('dialog', { name: 'Customize Analytics' }))
+    fireEvent.click(panel.getByRole('switch', { name: 'Spending Breakdown' }))
+    expect(panel.getByRole('switch', { name: 'Income Breakdown' })).toHaveAttribute('aria-checked', 'false')
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('switch')).toBeNull()
+    expect(screen.getByText('Spending by category')).toBeVisible()
+    expect(JSON.parse(localStorage.getItem('analytics-widget-visibility')!)).toMatchObject({
+      'income-breakdown': false, 'spending-breakdown': true,
+    })
   })
 
   it('scopes actual and projected totals and ignores unrelated missing exchange rates', () => {
@@ -163,6 +184,29 @@ describe('Analytics Projected mode', () => {
     expect(income()).toContain('+200')
   })
 
+  it('waits for fresh projection data and skips rows already in posted history', () => {
+    const onFiltersChange = vi.fn()
+    const props = { transactions: [posted], accounts, categories: [], onFiltersChange,
+      filters: { period: 'month', date: '2026-09-01', mode: 'projected', pinned: true, account: 'all',
+        expenseCategory: 'all', incomeCategory: 'all', resolution: 'default' } as const,
+      upcomingTransactions: [upcoming(posted.id, posted.date, posted.amount), upcoming('future', '2026-09-16', 15)] }
+    const { rerender } = render(<Analytics {...props} projectionReady={false} />)
+    expect(income()).toContain('+100')
+    expect(screen.getByRole('status')).toHaveTextContent('Showing actuals')
+    expect(onFiltersChange).not.toHaveBeenCalled()
+    rerender(<Analytics {...props} projectionReady />)
+    expect(screen.getByRole('button', { name: 'Projected (1)' })).toHaveAttribute('aria-pressed', 'true')
+    expect(income()).toContain('+115')
+  })
+
+  it('keeps future-dated posted entries out of actual charts and top expenses', () => {
+    localStorage.setItem('analytics-widget-visibility', JSON.stringify({ 'cash-balance-trend': true, 'top-expenses': true }))
+    render(<Analytics transactions={[posted, { ...posted, id: 'late', amount: -10, description: 'Tomorrow', date: '2026-09-16' }]}
+      accounts={accounts} categories={[]} />)
+    expect(screen.queryByText('Tomorrow')).toBeNull()
+    expect(screen.getByTestId('cash-trend').getAttribute('data-points')).not.toContain('2026-09-16')
+  })
+
   it('returns to Actual on month navigation and after the last upcoming row is resolved', () => {
     const item = upcoming('september', '2026-09-15')
     const { rerender } = renderAnalytics([item])
@@ -245,6 +289,102 @@ describe('Analytics Projected mode', () => {
     rerender(<Analytics accounts={[cash]} transactions={ledger} categories={[]} filters={filters('2026-08-01')} onFiltersChange={vi.fn()} />)
     expect(points()[0]).toEqual({ date: '2026-08-10', balance: 1100 })
     expect(points().at(-1)).toEqual({ date: '2026-08-31', balance: 1100 })
+  })
+
+  it('reconstructs actual closes before applying due and future items in reporting and native currencies', () => {
+    localStorage.setItem('analytics-widget-visibility', JSON.stringify({ 'cash-balance-trend': true, 'account-trends': true }))
+    render(<Analytics accounts={[{ ...accounts[0], currency: 'EUR' }]} exchangeRates={{ EUR: 0.0025 }}
+      transactions={[{ ...posted, date: '2026-09-10' }, { ...posted, id: 'later', amount: -20, date: '2026-09-14' }]}
+      upcomingTransactions={[
+        upcoming('overdue', '2026-09-11', -10), upcoming('due', '2026-09-15', 5),
+        upcoming('future', '2026-09-17', -25), upcoming('second', '2026-09-17', 10),
+        upcoming('review', '2026-09-18', 5000, { pending_kind: 'mcp_review' }),
+        upcoming('other-month', '2026-10-01', 80),
+      ]} categories={[]} />)
+    const points = (chart: string) => JSON.parse(screen.getByTestId(chart).getAttribute('data-points')!)
+    const actual = points('cash-trend')
+    expect(actual.at(-1)).toMatchObject({ date: '2026-09-15', balance: 40000 })
+    fireEvent.click(screen.getByRole('button', { name: 'Projected (4)' }))
+    const cash = points('cash-trend')
+    expect(cash.slice(0, 5)).toEqual(actual.slice(0, 5))
+    expect(cash.slice(-3)).toMatchObject([
+      { date: '2026-09-15', balance: 38000, projected: true },
+      { date: '2026-09-16', balance: 38000, projected: true },
+      { date: '2026-09-17', balance: 32000, projected: true },
+    ])
+    const native = points('account-trend-cash')
+    expect(native.map((point: { balance: number }) => point.balance)).toEqual([120, 120, 120, 120, 100, 95, 95, 80])
+  })
+
+  it('leaves completed periods unchanged when projecting overdue transactions', () => {
+    localStorage.setItem('analytics-widget-visibility', JSON.stringify({ 'cash-balance-trend': true, 'account-trends': true }))
+    render(<Analytics accounts={accounts} categories={[]}
+      transactions={[{ ...posted, date: '2026-08-03' }, { ...posted, id: 'later', amount: 25 }]}
+      upcomingTransactions={[upcoming('overdue', '2026-08-10', -50)]} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Show previous month' }))
+    const points = () => ['cash-trend', 'account-trend-cash'].map(chart => screen.getByTestId(chart).getAttribute('data-points'))
+    const actual = points()
+    fireEvent.click(screen.getByRole('button', { name: 'Projected (1)' }))
+    expect(points()).toEqual(actual)
+  })
+
+  it('uses the selected calendar year for category bars and keeps the combined chart unfiltered', () => {
+    localStorage.setItem('analytics-widget-visibility', JSON.stringify({ 'income-chart': true, 'expenses-chart': true, 'income-expenses-trend': true }))
+    render(<Analytics accounts={accounts} categories={[]}
+      filters={{ period: 'year', date: '2024-01-01', mode: 'actual', pinned: true, account: 'all', expenseCategory: 'food', incomeCategory: 'salary', resolution: 'default' }}
+      transactions={[
+        { ...posted, date: '2024-01-01', category_id: 'salary' },
+        { ...posted, id: 'leap', date: '2024-02-29', amount: 35, category_id: 'bonus' },
+        { ...posted, id: 'dinner', date: '2024-12-31', amount: -65, category_id: 'food' },
+        { ...posted, id: 'subscription', date: '2024-12-31', amount: -80, category_id: 'services' },
+        { ...posted, id: 'transfer', date: '2024-12-31', amount: -5, category_id: 'food', linked_transaction_id: 'pair' },
+        { ...posted, id: 'next', date: '2025-01-01', amount: 50, category_id: 'salary' },
+      ]} />)
+    const bars = (chart: string) => JSON.parse(screen.getByTestId(chart).getAttribute('data-points')!)
+    expect(bars('income-bars')).toHaveLength(12)
+    expect(bars('income-bars')[0]).toMatchObject({ key: '2024-01', amount: 100 })
+    expect(bars('income-bars')[1].amount).toBe(0)
+    expect(bars('expense-bars').at(-1)).toMatchObject({ key: '2024-12', amount: 65 })
+    expect(screen.getByTestId('income-expenses-trend')).toHaveAttribute('data-income', '135')
+  })
+
+  it('uses the same Monday–Sunday boundaries for partial weeks and includes the end of the month', () => {
+    localStorage.setItem('analytics-widget-visibility', JSON.stringify({ 'income-chart': true, 'expenses-chart': true, 'income-expenses-trend': true }))
+    render(<Analytics accounts={accounts} categories={[]}
+      transactions={[{ ...posted, date: '2026-09-06' }, { ...posted, id: 'monday', date: '2026-09-07', amount: 25 }]}
+      upcomingTransactions={[upcoming('last', '2026-09-30', 5), upcoming('outside', '2026-10-01', 10)]} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Projected (1)' }))
+    const bars = JSON.parse(screen.getByTestId('income-bars').getAttribute('data-points')!)
+    expect(bars[0]).toMatchObject({ label: '1–6', amount: 100 })
+    expect(bars[1]).toMatchObject({ label: '7–13', amount: 25 })
+    expect(bars.at(-1)).toMatchObject({ label: '28–30', amount: 5 })
+    expect(screen.getByTestId('income-expenses-trend')).toHaveAttribute('data-income', '130')
+  })
+
+  it('projects only selected-year items from current cash, including a future January 1 payment', () => {
+    localStorage.setItem('analytics-widget-visibility', JSON.stringify({ 'cash-balance-trend': true, 'expenses-chart': true }))
+    render(<Analytics accounts={accounts} categories={[]} transactions={[posted]}
+      filters={{ period: 'year', date: '2027-01-01', mode: 'projected', pinned: true, account: 'all', expenseCategory: 'all', incomeCategory: 'all', resolution: 'quarter' }}
+      upcomingTransactions={[upcoming('before', '2026-12-31', 150), upcoming('next', '2027-01-01', -20)]} />)
+    const bars = JSON.parse(screen.getByTestId('expense-bars').getAttribute('data-points')!)
+    expect(bars).toHaveLength(4)
+    expect(bars[0]).toMatchObject({ label: 'Q1 2027', amount: 20 })
+    const cash = JSON.parse(screen.getByTestId('cash-trend').getAttribute('data-points')!)
+    expect(cash).toMatchObject([{ date: '2027-01-01', balance: 80, projected: true }])
+  })
+
+  it('keeps older decades and future projected months in All Time without double-counting rows', () => {
+    localStorage.setItem('analytics-widget-visibility', JSON.stringify({ 'income-chart': true, 'expenses-chart': true, 'income-expenses-trend': true }))
+    render(<Analytics accounts={accounts} categories={[]}
+      transactions={[{ ...posted, date: '2002-05-01', amount: -30 }, { ...posted, id: 'recent' }]}
+      upcomingTransactions={[upcoming('next', '2027-01-01', 200)]} />)
+    fireEvent.click(screen.getByRole('button', { name: 'All Time' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Projected (1)' }))
+    const bars = (chart: string) => JSON.parse(screen.getByTestId(chart).getAttribute('data-points')!)
+    expect(bars('expense-bars')[0]).toMatchObject({ key: '2002', amount: 30 })
+    expect(bars('income-bars').length).toBeLessThanOrEqual(12)
+    expect(bars('income-bars').at(-1).amount).toBe(300)
+    expect(screen.getByTestId('income-expenses-trend')).toHaveAttribute('data-income', '300')
   })
 
   it('requires FX for accounts included in cash even when excluded from net worth', () => {

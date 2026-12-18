@@ -197,3 +197,8 @@ export function formatCalculatedAmount(
 
   return formatAmount(rounded, { allowNegative })
 }
+
+export function formatReportAmount(value: number, signed = false) {
+  const text = formatCalculatedAmount(Math.abs(value), { maximumFractionDigits: 2 }).replace('.', ',')
+  return (text === '0' ? '' : value < 0 ? '−' : signed ? '+' : '') + text
+}

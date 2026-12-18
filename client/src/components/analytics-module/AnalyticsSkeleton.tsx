@@ -15,12 +15,12 @@ export function AnalyticsSkeleton({ accounts }: { accounts?: Account[] }) {
     {visible('summary-cards') && <Summary kind="analytics" />}
     <div className="grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-2">
       {visible('cash-balance-trend') && (!accounts || cashAccounts?.some(account => !account.exclude_from_cash_balance)) && <Chart widget="cash-balance-trend" />}
+      {(visible('income-breakdown') || visible('spending-breakdown')) &&
+        <Panel widget={visible('spending-breakdown') ? 'spending-breakdown' : 'income-breakdown'}><Rows /></Panel>}
       {visible('income-chart') && <Chart widget="income-chart" kind="bars" />}
       {visible('expenses-chart') && <Chart widget="expenses-chart" kind="bars" />}
       {visible('income-expenses-trend') && <Chart widget="income-expenses-trend" />}
       {visible('account-trends') && Array.from({ length: accountCount }, (_, index) => <Chart key={index} widget="account-trends" className={index === accountCount - 1 && accountCount % 2 !== 0 ? 'lg:col-span-2' : ''} />)}
-      {visible('income-breakdown') && <Chart widget="income-breakdown" kind="donut" />}
-      {visible('spending-breakdown') && <Chart widget="spending-breakdown" kind="donut" />}
     </div>
     {visible('money-map') && <Panel widget="money-map" className="p-4 sm:p-6"><Heading />
       <div className="mt-6 flex h-48 items-center justify-between gap-4 sm:h-64">

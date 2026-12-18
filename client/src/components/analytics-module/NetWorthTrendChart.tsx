@@ -25,6 +25,8 @@ export const NetWorthTrendChart = memo(function NetWorthTrendChart({ data, maste
   const unavailableReason = comparisonDisabledReason || comparison?.unavailableReason
   const comparing = compare && comparison !== undefined && !unavailableReason
   const hidden = privacyMode === 'hidden'
+  // A single upcoming payment can be the only known close for a future period.
+  const showSeries = data.length > 1 || !!data[0]?.projected
   const chartHeight = 'h-[240px] sm:h-[280px]'
   // The label never changes and Trend keeps its slot while comparing, so the
   // toggle stays under the pointer in both views.
@@ -41,7 +43,7 @@ export const NetWorthTrendChart = memo(function NetWorthTrendChart({ data, maste
       title={title} controls={controls} footer={buttons} className={chartHeight} />
     // Keeps the masked comparison's readout and plot rows, so hiding values
     // doesn't make the compare toggle jump either.
-    : hidden && data.length > 1 ? <div className="min-w-0">
+    : hidden && showSeries ? <div className="min-w-0">
       <div className="mb-4 flex flex-col items-start justify-between gap-3 min-[480px]:flex-row min-[480px]:gap-4">
         <div className="min-w-0">
           <h3 className="text-[13px] font-normal text-muted-foreground">{title}</h3>
@@ -53,16 +55,16 @@ export const NetWorthTrendChart = memo(function NetWorthTrendChart({ data, maste
       <div className={cn('flex items-center justify-center text-sm text-muted-foreground', chartHeight)}>Chart hidden for privacy</div>
       {comparison && <div className="mt-3 flex flex-wrap items-center justify-end gap-2">{buttons}</div>}
     </div>
-    : data.length > 1 ? <InteractiveAreaChart
-      data={data.map(point => ({ date: point.date, value: point.balance, reference: point.smoothed }))}
+    : showSeries ? <InteractiveAreaChart
+      data={data.map(point => ({ date: point.date, value: point.balance, reference: point.smoothed, projected: point.projected }))}
       label="Cash balance" title={title} controls={controls} periodLabel={periodLabel}
-      formatValue={value => value === null ? 'Unavailable' : `${value.toLocaleString('hu-HU', { maximumFractionDigits: 0 })} ${masterCurrency}`}
+      formatValue={value => value === null ? 'Unavailable' : `${value.toLocaleString('hu-HU', { maximumFractionDigits: 2 })} ${masterCurrency}`}
       reference={showTrend ? { label: 'Trend', color: 'hsl(var(--muted-foreground))', dashed: true } : undefined}
-      showReadout showChange
+      showReadout showChange={!data[0]?.projected}
       className={chartHeight}
       footer={buttons}
     /> : <><h3 className="text-[13px] text-muted-foreground">{title}</h3><div className="flex h-[280px] items-center justify-center text-sm text-muted-foreground">Need more data points to show trend</div></>}
-    {!comparing && data.length <= 1 && (comparison || !hidden) && <div className="mt-3 flex flex-wrap items-center justify-end gap-2">{buttons}</div>}
+    {!comparing && !showSeries && (comparison || !hidden) && <div className="mt-3 flex flex-wrap items-center justify-end gap-2">{buttons}</div>}
     {comparison && unavailableReason && <p id={reasonId} className="mt-1 text-xs text-muted-foreground">{unavailableReason}</p>}
   </section>
 })

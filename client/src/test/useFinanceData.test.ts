@@ -319,6 +319,34 @@ describe('useFinanceData', () => {
     expect(result.current.investmentError).toBe('Unable to load investment value.')
   })
 
+  it('keeps the previous period and rows together through a failed change, Back and an empty retry', async () => {
+    const next = { startDate: '2026-05-01', endDate: '2026-05-31' }
+    const { result, rerender } = renderHook(({ range }) => useFinanceData(range, 'HUF'), { initialProps: { range: dateRange } })
+    expect(result.current.transactionPeriod).toBeNull()
+    await waitFor(() => expect(result.current.transactionPeriod).toEqual(dateRange))
+    let release: (response: Response) => void = () => {}
+    failures.set('/transactions/date-range', () => new Promise(resolve => { release = resolve }))
+    rerender({ range: next })
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).includes('startDate=2026-05-01'))).toBe(true))
+    expect(result.current.transactionsLoading).toBe(true)
+    expect(result.current.transactionPeriod).toEqual(dateRange)
+    expect(result.current.transactions).toEqual([mockTransaction])
+    await act(async () => { release(Response.json({}, { status: 500 })) })
+    expect(result.current.dataStatus.transactions).toMatchObject({ loaded: true, error: true, stale: true })
+    expect(result.current.transactionPeriod).toEqual(dateRange)
+    expect(result.current.transactions).toEqual([mockTransaction])
+
+    failures.clear()
+    rerender({ range: dateRange })
+    await waitFor(() => expect(result.current.dataStatus.transactions.error).toBe(false))
+    expect(result.current.transactionPeriod).toEqual(dateRange)
+    expect(result.current.transactions).toEqual([mockTransaction])
+    payloads['/transactions/date-range'] = []
+    rerender({ range: next })
+    await waitFor(() => expect(result.current.transactionPeriod).toEqual(next))
+    expect(result.current.transactions).toEqual([])
+  })
+
   it('ignores an older date-range response that finishes after a newer request', async () => {
     let resolveOld: (response: Response) => void = () => {}
     failures.set('/transactions/date-range', () => new Promise(resolve => { resolveOld = resolve }))
@@ -328,8 +356,11 @@ describe('useFinanceData', () => {
     payloads['/transactions/date-range'] = [{ ...mockTransaction, id: 'newer', date: '2026-05-01' }]
     rerender({ range: { startDate: '2026-05-01', endDate: '2026-05-31' } })
     await waitFor(() => expect(result.current.transactions[0]?.id).toBe('newer'))
-    await act(async () => { resolveOld(Response.json([mockTransaction])) })
+    await act(async () => {
+      resolveOld(Response.json({ transactions: [mockTransaction], investments: [], revision: 1, nextCursor: null }))
+    })
     expect(result.current.transactions[0]?.id).toBe('newer')
+    expect(result.current.transactionPeriod).toEqual({ startDate: '2026-05-01', endDate: '2026-05-31' })
     expect(result.current.dataStatus.transactions.error).toBe(false)
   })
   it('accepts unavailable API net worth as a loaded result with missing-rate details', async () => {

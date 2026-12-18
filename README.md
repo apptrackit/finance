@@ -133,6 +133,14 @@ Archive requires an unlocked account with exactly zero native balance/holding an
 
 See [redesign implementation notes](docs/finance-redesign.md) for the prototype mapping and verification boundaries.
 
+### Reviewing cash and changes in spending
+
+On Dashboard, select the projected balance next to **Cash** to see how the current cash balance would change if all eligible Upcoming items were confirmed. This projection includes payments across months, counts overdue items today and follows cash balance exclusions. It omits unqueued recurring occurrences and MCP review drafts. Each day shows a closing balance. Select an account for its native currency, even if a reporting rate is missing. A shortfall flags the first projected negative daily close on each paying account, even when total cash stays positive. The order of payments within a day can affect the actual low point.
+
+Dashboard list filters narrow the payment count and posted net. A split remains one payment with the matching share shown separately. The calendar accumulates filtered posted income less expenses from zero for the month. Transfers and investment trades stay outside that flow. **Review** opens the selected month or All Time in Analytics. List filters stay on Dashboard.
+
+Analytics compares the current month or year through today with the same calendar cutoff in the preceding period, capped at its last day. Completed periods compare in full. Comparisons require posted history reaching the start of the earlier period. Open a total or category to inspect either period. **Largest first** switches to ranking by absolute change, including categories with no spending this period. Projected mode adds only eligible payments dated within the selection. The projected balance starts from current cash, so overdue payments affect balances from today and leave past closes intact.
+
 ### Navigation and saved views
 
 Opening `/` or freshly launching the installed app opens `/dashboard` in the current local month. Explicit links, refreshes, and resumed tabs keep their URL. Dashboard is always available; optional hidden sections fall back to Dashboard. Old last-page preferences no longer control startup.

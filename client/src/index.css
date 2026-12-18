@@ -261,6 +261,19 @@
   .dashboard-summary-balances:has(.dashboard-balance-detail) { grid-template-rows:repeat(3,auto); }
   .dashboard-summary-balances:has(.dashboard-balance-detail) > .dashboard-summary-balance { grid-row:span 3; }
 }
+.dashboard-summary-balances.with-projection { flex-basis:100%; }
+@media (width < 640px) {
+  .dashboard-summary-balances.with-projection { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .with-projection > div.dashboard-summary-balance { justify-content:flex-start; padding:12px; }
+  .with-projection .dashboard-balance-row { grid-template-columns:minmax(0,1fr); gap:4px; }
+  .with-projection .dashboard-balance-value { text-align:left; }
+  .with-projection .dashboard-balance-detail { margin-top:0; }
+}
+@media (min-width:640px) {
+  .dashboard-summary-balances.with-projection { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .dashboard-summary-balances.with-projection::after { left:33.333%; right:33.333%; border-right:1px solid hsl(var(--border)); }
+  .dashboard-summary-balances.with-projection > button { row-gap:inherit; }
+}
 .dashboard-summary-activity { flex:999 1 560px; min-width:0; container-type:inline-size; }
 .dashboard-cash-flow-grid { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; gap:8px 12px; }
 .dashboard-cash-flow-bar { grid-column:1 / -1; display:flex; height:10px; overflow:hidden; border-radius:999px; background:hsl(var(--secondary)); }

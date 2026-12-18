@@ -8,7 +8,7 @@ import { calendarTicks } from './calendar-ticks'
 // Retains the reference's smooth SVG curve, reveal and scrubbing treatment.
 // Readouts use original observations; bounded controls prevent visual overshoot
 // and every missing observation still breaks the line and fill.
-export type AreaChartPoint = { date: string; value: number | null; reference?: number | null }
+export type AreaChartPoint = { date: string; value: number | null; reference?: number | null; projected?: boolean }
 type Series = { label: string; color: string; dashed?: boolean; step?: boolean }
 type InteractiveAreaChartProps = {
   data: AreaChartPoint[]
@@ -45,6 +45,7 @@ export function InteractiveAreaChart({ data, label, formatValue, color = 'hsl(va
   const inspected = index != null && index >= 0 && index < data.length ? index : null
   const shown = data[inspected ?? data.length - 1]
   const hasData = data.length > 0
+  const projectedLabel = shown?.projected ? ' · Projected' : ''
 
   useEffect(() => {
     const element = wrapRef.current
@@ -89,13 +90,14 @@ export function InteractiveAreaChart({ data, label, formatValue, color = 'hsl(va
     .map(tick => ({ key: tick.date, x: at(Date.parse(`${tick.date}T00:00:00Z`)), text: tick.label, major: tick.major }))
 
   const paths = (key: 'value' | 'reference', step = false) => {
-    const segments: { line: string; area: string; single: number | null }[] = []
+    const segments: { line: string; area: string; single: number | null; projected: boolean }[] = []
     let segment: number[] = []
     const flush = () => {
       if (!segment.length) return
       const first = segment[0], last = segment[segment.length - 1]
+      const projected = key === 'value' && !!data[last].projected
       const line = `M${x(first)} ${y(data[first][key]!)}` + segment.slice(1).map((i, offset) => {
-        if (step) return ` H${x(i)} V${y(data[i][key]!)}`
+        if (step || projected) return ` H${x(i)} V${y(data[i][key]!)}`
         const position = offset + 1
         const before = segment[Math.max(0, position - 2)], previous = segment[position - 1]
         const after = segment[Math.min(segment.length - 1, position + 1)]
@@ -112,10 +114,19 @@ export function InteractiveAreaChart({ data, label, formatValue, color = 'hsl(va
         const c2y = clamp(y2 - tangent2 * third, Math.min(y1, y2), Math.max(y1, y2))
         return ` C${x1 + third} ${c1y} ${x2 - third} ${c2y} ${x2} ${y2}`
       }).join('')
-      segments.push({ line, area: `${line} L${x(last)} ${bottom} L${x(first)} ${bottom} Z`, single: segment.length === 1 ? first : null })
+      segments.push({ line, projected, area: `${line} L${x(last)} ${bottom} L${x(first)} ${bottom} Z`, single: segment.length === 1 ? first : null })
       segment = []
     }
-    data.forEach((point, i) => { if (finite(point[key])) segment.push(i); else flush() })
+    data.forEach((point, i) => {
+      if (!finite(point[key])) return flush()
+      // Join the dashed projection to the last actual close. Keep the actual
+      // curve independent of any future movement, even at its final tangent.
+      if (key === 'value' && segment.length && point.projected && !data[i - 1].projected) {
+        flush()
+        segment.push(i - 1)
+      }
+      segment.push(i)
+    })
     flush()
     return segments
   }
@@ -139,7 +150,7 @@ export function InteractiveAreaChart({ data, label, formatValue, color = 'hsl(va
         <p className="mt-0.5 text-2xl font-semibold tracking-tight tabular-nums sm:text-3xl">{formatValue(shown.value)}</p>
         <p className="mt-1 text-xs tabular-nums sm:text-[13px]">
           {showChange && change !== null && <span className={change >= 0 ? 'easyui-chart-positive' : 'easyui-chart-negative'}>{change > 0 ? '+' : ''}{change.toFixed(1)}% </span>}
-          <span className="text-muted-foreground">{inspected !== null ? fullDate(shown.date) : showChange ? `${periodLabel} · balance change` : `${fullDate(shown.date)} · latest in period`}</span>
+          <span className="text-muted-foreground">{inspected !== null ? fullDate(shown.date) : showChange ? `${periodLabel} · balance change` : `${fullDate(shown.date)} · latest in period`}{projectedLabel}</span>
         </p>
       </div>
       {controls}
@@ -148,7 +159,7 @@ export function InteractiveAreaChart({ data, label, formatValue, color = 'hsl(va
       <svg width="100%" height="100%" viewBox={`0 0 ${width} ${height}`} role="slider" tabIndex={0}
         aria-label={`${label}. Use arrow keys to inspect dates.`} aria-orientation="horizontal"
         aria-valuemin={0} aria-valuemax={data.length - 1} aria-valuenow={inspected ?? data.length - 1}
-        aria-valuetext={`${fullDate(shown.date)} · ${formatValue(shown.value)}`}
+        aria-valuetext={`${fullDate(shown.date)} · ${formatValue(shown.value)}${projectedLabel}`}
         className="block select-none rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring"
         style={{ touchAction: 'pan-y', cursor: 'crosshair' }}
         onPointerMove={scrub} onPointerDown={scrub} onPointerLeave={() => inspect(null)} onPointerCancel={() => inspect(null)}
@@ -181,7 +192,7 @@ export function InteractiveAreaChart({ data, label, formatValue, color = 'hsl(va
           </g>)}</g>}
           <g data-series="value" clipPath={`url(#${uid}-clip)`}>{paths('value').map((path, i) => <g key={i}>
             <path d={path.area} fill={`url(#${uid}-fill)`} />
-            <path d={path.line} fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+            <path d={path.line} fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" strokeDasharray={path.projected ? '5 4' : undefined} />
             {path.single !== null && <circle cx={x(path.single)} cy={y(data[path.single].value!)} r={3} fill={color} />}
           </g>)}</g>
           {inspected !== null && <motion.g initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: reduce ? 0 : 0.15 }} pointerEvents="none">
@@ -192,7 +203,7 @@ export function InteractiveAreaChart({ data, label, formatValue, color = 'hsl(va
       </svg>
       {inspected !== null && <motion.div className="pointer-events-none absolute top-0 z-10 max-w-full [&>div]:max-w-full" initial={{ opacity: 0, x: tooltipLeft }} animate={{ opacity: 1, x: tooltipLeft }} transition={reduce ? { duration: 0 } : { type: 'spring', stiffness: 520, damping: 42, mass: 0.6, opacity: { duration: 0.15 } }} style={{ width: tooltipWidth, left: 0 }}>
         {renderTooltip ? renderTooltip(inspected) : <div className="rounded-lg border border-border bg-card px-2.5 py-1.5 shadow-sm">
-          <p className="text-[11px] text-muted-foreground">{fullDate(shown.date)}</p>
+          <p className="text-[11px] text-muted-foreground">{fullDate(shown.date)}{projectedLabel}</p>
           <p className="text-sm font-medium tabular-nums" style={{ color }}>{formatValue(shown.value)}</p>
         </div>}
       </motion.div>}

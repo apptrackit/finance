@@ -440,6 +440,83 @@ describe('dashboard transaction presentation', () => {
   })
 })
 
+describe('filtered ledger', () => {
+  const local = { id: 'local', account_id: 'source', date: '2020-01-01', description: 'City bus', amount: -800 }
+  const foreign = { id: 'foreign', account_id: 'destination', date: '2020-01-01', description: 'City coffee', amount: -4 }
+
+  it('updates matched counts and net across all results, leaving upcoming, drafts and transfers outside posted totals', async () => {
+    const user = userEvent.setup()
+    const fares = Array.from({ length: 10 }, (_, i) => ({ ...local, id: 'fare-' + i }))
+    renderTransfers({
+      transactions: [...postedTransfer, ...fares, foreign, { ...local, id: 'other', description: 'Home' }],
+      upcomingTransactions: [
+        { ...local, id: 'later', date: '2099-01-01', pending_kind: 'upcoming' },
+        { ...local, id: 'other-pending', description: 'Home', pending_kind: 'upcoming' },
+        { ...local, id: 'draft', pending_kind: 'mcp_review' },
+      ],
+      convertToMasterCurrency: (amount, id) => id === 'destination' ? amount * 400 : amount,
+    })
+    expect(screen.queryByLabelText('Applied transaction filters')).not.toBeInTheDocument()
+    await user.type(screen.getByLabelText('Filter transactions'), 'City')
+    expect(screen.getByText('11 posted · 1 upcoming · 1 MCP drafts')).toBeVisible()
+    expect(screen.getByLabelText('Filtered posted net')).toHaveTextContent('−9 600 HUF')
+    await user.selectOptions(screen.getByLabelText('Transaction account'), 'source')
+    expect(screen.getByLabelText('Filtered posted net')).toHaveTextContent('−8 000 HUF')
+    await user.click(screen.getByRole('button', { name: /Remove search filter/ }))
+    expect(screen.getByLabelText('Filtered posted net')).toHaveTextContent('−8 800 HUF')
+    await user.click(screen.getByRole('button', { name: /Remove account filter Savings/ }))
+    expect(screen.queryByLabelText('Filtered posted net')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Transaction account')).toHaveValue('all')
+  })
+
+  it('ranks payments by converted cash, keeps transfers together, and puts missing conversions last either way', async () => {
+    const user = userEvent.setup()
+    renderTransfers({
+      transactions: [local, ...postedTransfer, foreign, { ...local, id: 'unknown', account_id: 'other', description: 'Missing FX', amount: -18000 }],
+      convertToMasterCurrency: (amount, id) => id === 'other' ? null : id === 'destination' ? amount * 400 : amount,
+    })
+    const sort = screen.getByLabelText('Transaction sort order')
+    const rows = () => screen.getAllByRole('button', { name: /^Actions for/ }).map(row => row.textContent)
+    await user.selectOptions(sort, 'amount-high')
+    expect(rows()).toEqual(['City coffee', 'City bus', 'Savings → Travel', 'Missing FX'])
+    await user.selectOptions(sort, 'amount-low')
+    expect(rows()).toEqual(['Savings → Travel', 'City bus', 'City coffee', 'Missing FX'])
+    await user.click(screen.getByRole('button', { name: 'Expenses', exact: true }))
+    expect(screen.getByLabelText('Filtered posted net')).toHaveTextContent('Total unavailable')
+    await user.click(screen.getByRole('button', { name: 'Clear all' }))
+    expect(sort).toHaveValue('date')
+    expect(screen.queryByLabelText('Filtered posted net')).not.toBeInTheDocument()
+  })
+
+  it('applies all mobile filter resets in a single URL patch and masks the posted subtotal', async () => {
+    const user = userEvent.setup()
+    const onFiltersChange = vi.fn()
+    privacy.mode = 'hidden'
+    renderTransfers({
+      transactions: [local], onFiltersChange,
+      filters: { account: 'source', category: 'all-expenses', sort: 'amount-low', view: 'list',
+        range: 'custom', startDate: '2020-01-01', endDate: '2020-01-31' },
+    })
+    expect(screen.getByLabelText('Filtered posted net')).toHaveTextContent('••••••')
+    expect(document.body).not.toHaveTextContent('800 HUF')
+    await user.click(screen.getByRole('button', { name: 'Clear all' }))
+    expect(onFiltersChange).toHaveBeenCalledTimes(1)
+    expect(onFiltersChange).toHaveBeenCalledWith({ account: 'all', category: 'all', sort: 'date' })
+  })
+
+  it('keeps the same converted amount order in the calendar and excludes transfers from running net flow', async () => {
+    const user = userEvent.setup()
+    renderTransfers({
+      transactions: [local, ...postedTransfer, foreign],
+      convertToMasterCurrency: (amount, id) => id === 'destination' ? amount * 400 : amount,
+    })
+    await user.selectOptions(screen.getByLabelText('Transaction sort order'), 'amount-high')
+    await user.click(screen.getByRole('button', { name: 'Calendar', exact: true }))
+    expect(screen.getByRole('complementary')).toHaveTextContent(/City coffee.*City bus.*Transfer to Travel/)
+    expect(screen.getByText(/Through Jan 1/)).toHaveTextContent(/-2\s?400 HUF/)
+  })
+})
+
 describe('confirmation balance preview', () => {
   it('includes ready ordinary income and expenses, excludes future/locked/archived items, and preserves negative balances', () => {
     vi.mocked(apiFetch).mockClear()
