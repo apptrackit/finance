@@ -8,7 +8,7 @@ import { calendarTicks } from './calendar-ticks'
 // Retains the reference's smooth SVG curve, reveal and scrubbing treatment.
 // Readouts use original observations; bounded controls prevent visual overshoot
 // and every missing observation still breaks the line and fill.
-export type AreaChartPoint = { date: string; value: number | null; reference?: number | null; projected?: boolean }
+export type AreaChartPoint = { date: string; value: number | null; reference?: number | null; projected?: boolean; marker?: string }
 type Series = { label: string; color: string; dashed?: boolean; step?: boolean }
 type InteractiveAreaChartProps = {
   data: AreaChartPoint[]
@@ -159,7 +159,7 @@ export function InteractiveAreaChart({ data, label, formatValue, color = 'hsl(va
       <svg width="100%" height="100%" viewBox={`0 0 ${width} ${height}`} role="slider" tabIndex={0}
         aria-label={`${label}. Use arrow keys to inspect dates.`} aria-orientation="horizontal"
         aria-valuemin={0} aria-valuemax={data.length - 1} aria-valuenow={inspected ?? data.length - 1}
-        aria-valuetext={`${fullDate(shown.date)} · ${formatValue(shown.value)}${projectedLabel}`}
+        aria-valuetext={`${fullDate(shown.date)} · ${formatValue(shown.value)}${projectedLabel}${shown.marker ? ' · ' + shown.marker : ''}`}
         className="block select-none rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring"
         style={{ touchAction: 'pan-y', cursor: 'crosshair' }}
         onPointerMove={scrub} onPointerDown={scrub} onPointerLeave={() => inspect(null)} onPointerCancel={() => inspect(null)}
@@ -194,7 +194,11 @@ export function InteractiveAreaChart({ data, label, formatValue, color = 'hsl(va
             <path d={path.area} fill={`url(#${uid}-fill)`} />
             <path d={path.line} fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" strokeDasharray={path.projected ? '5 4' : undefined} />
             {path.single !== null && <circle cx={x(path.single)} cy={y(data[path.single].value!)} r={3} fill={color} />}
-          </g>)}</g>
+          </g>)}
+            {data.map((point, i) => point.marker && finite(point.value) &&
+              <circle key={point.date} cx={x(i)} cy={y(point.value)} r={4}
+                fill="hsl(var(--card))" stroke={color} strokeWidth={2} />)}
+          </g>
           {inspected !== null && <motion.g initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: reduce ? 0 : 0.15 }} pointerEvents="none">
             <line x1={x(inspected)} x2={x(inspected)} y1={pad.top} y2={bottom} stroke={color} strokeOpacity={0.3} strokeDasharray="3 3" />
             {finite(shown.value) && <circle cx={x(inspected)} cy={y(shown.value)} r={4.5} fill="hsl(var(--card))" stroke={color} strokeWidth={2} />}

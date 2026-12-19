@@ -165,3 +165,47 @@ it('sorts the displayed unrealized gain independently of total realized-plus-unr
  const [a,b]=fixture();a.metrics.unrealized_gain=10;b.metrics.unrealized_gain=20;a.gainLoss=100;b.gainLoss=0
  expect(sortHoldings([a,b],quotes,{...initialOverview,sort:'return'}).map(p=>p.account.id)).toEqual(['b','a'])
 })
+
+it('filters by pricing currency without changing reporting currency or portfolio scope', () => {
+  render(<Overview />)
+  const allocation = within(screen.getByRole('region', { name: 'Portfolio allocation' }))
+  const table = () => within(screen.getByRole('table', { name: 'Investment holdings' }))
+  fireEvent.click(allocation.getByRole('button', { name: 'currency' }))
+  fireEvent.click(allocation.getByRole('button', { name: /^EUR/ }))
+  expect(table().getByRole('button', { name: 'Open AAA details' })).toBeVisible()
+  expect(table().queryByRole('button', { name: 'Open Gold details' })).not.toBeInTheDocument()
+  expect(table().getByText(/8000 HUF/)).toBeVisible()
+  expect(allocation.getByRole('button', { name: /^USD/ })).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Clear pricing currency filter, EUR' }))
+  expect(table().getByRole('button', { name: 'Open Gold details' })).toBeVisible()
+  fireEvent.click(allocation.getByRole('button', { name: /^EUR/ }))
+  fireEvent.click(allocation.getByRole('button', { name: 'type' }))
+  fireEvent.click(allocation.getByRole('button', { name: /^Manual/ }))
+  expect(screen.queryByRole('button', { name: /Clear pricing currency/ })).not.toBeInTheDocument()
+  expect(table().getByRole('button', { name: 'Open Gold details' })).toBeVisible()
+})
+
+it('links the ring to its ranked legend and supports all holdings, keyboard focus and masking', () => {
+  const base = fixture()[0]
+  const positions = [1, 2, 3, 4, 5].map((currentValue, i) => ({
+    ...base, currentValue, account: { ...base.account, symbol: 'Asset ' + i, id: 'id' + i },
+  }))
+  const view = render(<Overview positions={positions} />)
+  const panel = screen.getByRole('region', { name: 'Portfolio allocation' })
+  const slices = () => panel.querySelectorAll('circle[pathLength]')
+  const rows = () => within(panel).getAllByRole('listitem')
+  expect(slices()).toHaveLength(5)
+  expect(rows()).toHaveLength(4)
+  expect(rows()[0]).toHaveTextContent('Asset 4')
+  fireEvent.focus(within(rows()[0]).getByRole('button'))
+  expect(slices()[0]).toHaveAttribute('stroke-width', '15')
+  fireEvent.click(slices()[4])
+  expect(open).toHaveBeenCalledWith(positions[0].account)
+  fireEvent.click(within(panel).getByRole('button', { name: 'All 5 holdings' }))
+  fireEvent.click(within(rows()[4]).getByRole('button'))
+  expect(open).toHaveBeenCalledTimes(2)
+  view.rerender(<Overview hidden positions={positions} />)
+  expect(slices()).toHaveLength(0)
+  expect(panel).not.toHaveTextContent(/HUF|%/)
+  expect(rows()[0]).toHaveTextContent('Asset 0')
+})

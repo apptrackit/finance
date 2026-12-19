@@ -48,7 +48,7 @@ it('keeps saved history inspectable after refresh failure and resets the readout
  expect(screen.getByRole('alert')).toHaveTextContent('Showing saved history. Refresh failed.')
  rerender(<PortfolioHistoryChart history={history} hidden={false} currency="USD" currentValue={15}/>)
  expect(screen.getByRole('heading',{name:'Portfolio value'})).toBeVisible()
- expect(screen.getByText('15 USD')).toBeVisible()
+ expect(screen.getByRole('heading', { name: 'Portfolio value' }).nextElementSibling).toHaveTextContent('15 USD')
 })
 
 it('shows loading and unavailable history without disabling range selection or retry',()=>{

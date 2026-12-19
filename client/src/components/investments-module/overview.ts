@@ -1,13 +1,21 @@
 import type {Position,MarketQuote} from './types'
 import {sumAvailable} from '../../../../shared/currency'
 export type HoldingFilter='all'|'etf'|'stock'|'crypto'|'manual'|'other'
-export type OverviewView={filter:HoldingFilter;sort:'name'|'day'|'value'|'return';direction:'asc'|'desc';allocation:'holding'|'type'|'currency'}
+export type OverviewView = {
+  filter: HoldingFilter
+  pricingCurrency?: string | null
+  sort: 'name' | 'day' | 'value' | 'return'
+  direction: 'asc' | 'desc'
+  allocation: 'holding' | 'type' | 'currency'
+}
 export const initialOverview:OverviewView={filter:'all',sort:'value',direction:'desc',allocation:'holding'}
 export const categories=[['all','All'],['etf','ETF'],['stock','Stock'],['crypto','Crypto'],['manual','Manual'],['other','Other']] as const
 export const category=(p:Position):HoldingFilter=>p.account.asset_type??'other'
 export const categoryLabel=(p:Position)=>categories.find(([key])=>key===category(p))![1]
 export const mask='••••••'
-export const amount=(n:number|null|undefined,currency:string,hidden=false)=>hidden?mask:n==null?'Unavailable':`${n.toLocaleString('hu-HU',{maximumFractionDigits:currency==='HUF'?0:2})} ${currency}`
+export const amountNumber = (n: number, currency: string) => n.toLocaleString('hu-HU', { maximumFractionDigits: currency === 'HUF' ? 0 : 2 })
+export const amount = (n: number | null | undefined, currency: string, hidden = false) =>
+  hidden ? mask : n == null || !Number.isFinite(n) ? 'Unavailable' : `${amountNumber(n, currency)} ${currency}`
 export const unitPrice=(n:number|null|undefined,currency:string,hidden=false)=>hidden?mask:n==null?'Unavailable':`${n>0&&n<1e-12?'< ':''}${(n>0&&n<1e-12?1e-12:n).toLocaleString('hu-HU',{maximumFractionDigits:12})} ${currency}`
 export const costPrice=(n:number|null|undefined,currency:string,hidden=false)=>hidden?mask:n==null?'Unavailable':Math.abs(n)<1?unitPrice(n,currency):`${n.toLocaleString('hu-HU',{maximumFractionDigits:4})} ${currency}`
 export const signedAmount=(n:number|null|undefined,currency:string,hidden=false)=>hidden?mask:n==null?'Unavailable':`${n>0?'+':''}${amount(n,currency)}`
@@ -27,11 +35,28 @@ export function sortHoldings(positions:Position[],quotes:Record<string,MarketQuo
   return (view.direction==='asc'?order:-order)||a.account.id.localeCompare(b.account.id)
  })
 }
-export const palette=['hsl(var(--primary))','hsl(var(--forecast))','hsl(var(--success))','hsl(var(--destructive))','hsl(var(--muted-foreground))']
-export function allocationRows(positions:Position[],mode:OverviewView['allocation']) {
- const grouped=new Map<string,Position[]>()
- for(const p of positions){const key=mode==='holding'?p.account.id:mode==='type'?category(p):p.metrics.native_currency||'Unknown quote currency';grouped.set(key,[...(grouped.get(key)??[]),p])}
- const total=sumAvailable(positions.map(p=>p.currentValue)),complete=total!==null&&total>0&&positions.every(p=>p.currentValue!==null&&p.currentValue>=0)
- return {complete,total,rows:[...grouped].map(([key,items],i)=>({key,items,label:mode==='holding'?items[0].account.symbol||items[0].account.name:mode==='type'?categoryLabel(items[0]):key,
-  value:sumAvailable(items.map(p=>p.currentValue)),weight:complete?items.reduce((sum,p)=>sum+p.currentValue!,0)/total*100:null,color:palette[i%palette.length]}))}
+export const pricingCurrency = (position: Position) => position.metrics.native_currency || 'Unknown quote currency'
+
+const palette = [11, 1, 8, 2, 4, 3, 5, 9, 7, 10, 6, 12, 13, 14, 15]
+
+export function allocationRows(positions: Position[], mode: OverviewView['allocation']) {
+  const grouped = new Map<string, Position[]>()
+  for (const p of positions) {
+    const key = mode === 'holding' ? p.account.id : mode === 'type' ? category(p) : pricingCurrency(p)
+    grouped.set(key, [...(grouped.get(key) ?? []), p])
+  }
+
+  const total = sumAvailable(positions.map(p => p.currentValue))
+  const complete = total !== null && Number.isFinite(total) && total > 0 &&
+    positions.every(p => p.currentValue !== null && p.currentValue >= 0)
+  const rows = [...grouped].map(([key, items], i) => {
+    const value = sumAvailable(items.map(p => p.currentValue))
+    return {
+      key, items, value,
+      label: mode === 'holding' ? items[0].account.symbol || items[0].account.name : mode === 'type' ? categoryLabel(items[0]) : key,
+      weight: complete && value !== null ? value / total * 100 : null,
+      color: `var(--chart-category-${palette[i % palette.length]})`,
+    }
+  })
+  return { complete, total, rows }
 }

@@ -6,6 +6,7 @@ Intermediate package/UI version bumps are grouped under the next published GitHu
 
 ## Unreleased
 
+- See which holdings drove portfolio gains or losses, including positions you sold. Investments now marks trade days, separates purchases and sales from performance, and lets you explore allocation and search holdings by name or ticker. [#231](https://github.com/apptrackit/finance/issues/231)
 - Preview the transactions behind a move in an Analytics comparison chart. Pin a day or month to search its entries or compare the same point in the other period. [#229](https://github.com/apptrackit/finance/issues/229)
 - Open Income, Expenses or Net flow in Analytics to compare running totals on a larger interactive chart. The earlier period is on the left and the selected period opens on the right. [#227](https://github.com/apptrackit/finance/issues/227)
 - See upcoming cash balances and account shortfalls on Dashboard. Filtered totals and calendar activity now reflect matching payments. Compare spending and income in Analytics, open the entries behind each change, and project upcoming payments without changing past balances. [#221](https://github.com/apptrackit/finance/issues/221)
