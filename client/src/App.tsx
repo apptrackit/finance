@@ -172,8 +172,8 @@ function App() {
       </div>
     </aside>
     <div className="finance-main pb-24 lg:pb-0">
-      <header className="finance-mobile-header sticky top-0 z-40 flex items-center gap-2 border-b border-border bg-canvas/95 px-4 py-3 backdrop-blur-lg">
-        <div className="min-w-0 flex-1"><p className="text-xs text-muted-foreground">Finance</p><h1 className="text-[22px] font-semibold tracking-tight">{title}</h1></div>
+      <header className="finance-mobile-header sticky top-0 z-40 flex items-center gap-2 max-[359px]:gap-1 border-b border-border bg-canvas/95 px-4 py-3 backdrop-blur-lg">
+        <div className="min-w-0 flex-1"><p className="text-xs text-muted-foreground">Finance</p><h1 className="text-[22px] font-semibold tracking-tight max-[359px]:text-lg">{title}</h1></div>
         {privacyControl}
         <button type="button" className="finance-icon-button" aria-label="Search everything" onClick={() => setSearchOpen(true)}><Search className="h-4 w-4" /></button>
         {view !== 'dashboard' && <button type="button" className="finance-icon-button" aria-label={colorMode === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} onClick={() => setColorMode(colorMode === 'dark' ? 'light' : 'dark')}>

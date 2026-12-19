@@ -52,3 +52,47 @@ it('keeps failed EUR history separate from a successful USD snapshot',async()=>{
  await waitFor(()=>expect(result.current.error).toBe(true));expect(result.current.data).toBeNull()
  rerender({currency:'USD'});await waitFor(()=>expect(result.current.data?.currency).toBe('USD'))
 })
+
+const history = historyFixture(new URLSearchParams({ timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' }))
+const archived = {
+  account_id: 'sold', name: 'Former holding', archived: true,
+  summary: {
+    ...history.summary, start_value: 100, end_value: 0, contribution: 0, withdrawal: 75, gain: -25,
+    status: 'partial', reasons: ['incomplete_daily_values'], estimated_return_percent: null,
+  },
+}
+
+it.each([
+  ['invalid date', { from: '2026-09-31', points: [{ ...history.points[0], date: '2026-09-31' }, history.points[1]] }],
+  ['invalid status', { summary: { ...history.summary, status: 'unknown' } }],
+  ['non-numeric cash flow', { summary: { ...history.summary, contribution: '4000' } }],
+  ['missing holding summary', { holdings: [{ ...archived, summary: undefined }] }],
+  ['duplicate holding', { holdings: [archived, archived] }],
+  ['invalid archive flag', { holdings: [{ ...archived, archived: 'false' }] }],
+] as const)('rejects history with %s before publishing the chart or breakdown', async (_, patch) => {
+  fetcher.mockResolvedValueOnce(Response.json({ ...history, ...patch }))
+  const { result } = renderHook(() => usePortfolioHistory(true, snapshot, 'HUF', 1))
+  await waitFor(() => expect(result.current.error).toBe(true))
+  expect(result.current.data).toBeNull()
+})
+
+it('retains a partial archived result on malformed refresh and replaces it on successful retry', async () => {
+  const partial = {
+    ...history, holdings: [archived], summary: archived.summary,
+    opening: { ...history.opening, value: 100 },
+    points: [{ ...history.points[0], value: null }, { ...history.points[1], value: 0, withdrawal: 75 }],
+  }
+  fetcher.mockResolvedValueOnce(Response.json(partial))
+  const { result } = renderHook(() => usePortfolioHistory(true, snapshot, 'HUF', 1))
+  await waitFor(() => expect(result.current.data).toEqual(partial))
+  const saved = result.current.data
+  fetcher.mockResolvedValueOnce(Response.json({
+    ...history, holdings: [{ ...archived, summary: { ...archived.summary, gain: 'invalid' } }],
+  }))
+  act(() => result.current.refresh())
+  await waitFor(() => expect(result.current.error).toBe(true))
+  expect(result.current.data).toBe(saved)
+  act(() => result.current.refresh())
+  await waitFor(() => expect(result.current.data).toEqual(history))
+  expect(result.current.error).toBe(false)
+})
