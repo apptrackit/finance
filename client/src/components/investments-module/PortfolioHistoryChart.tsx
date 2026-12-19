@@ -6,7 +6,7 @@ import { cn } from '../../lib/utils'
 import { AreaChartRanges } from '../common/area-chart-ranges'
 import { InteractiveAreaChart } from '../common/interactive-area-chart'
 import { amount, percentage, signedAmount, tone } from './overview'
-import { PortfolioHistoryTooltip } from './PortfolioHistoryTooltip'
+import { PortfolioDayReadout } from './PortfolioDayReadout'
 import { PortfolioAmount } from './PortfolioAmount'
 import { PortfolioChanges } from './PortfolioChanges'
 import type { Account } from './types'
@@ -54,7 +54,7 @@ export function PortfolioHistoryChart({ history, hidden, currency, stale, curren
     <div className="flex flex-col items-start justify-between gap-x-3 gap-y-2 @min-[520px]/history:flex-row">
       <div className="min-w-0">
         <h2 className="flex items-center gap-2 text-base font-semibold">
-          <ChartSpline aria-hidden className="size-4 text-primary" />Portfolio value{' '}{selected && <span className="text-xs font-medium text-muted-foreground">· {selected.date}</span>}
+          <ChartSpline aria-hidden className="size-4 text-primary" />Portfolio value{' '}{selected && <span className="text-xs font-medium text-muted-foreground">· <time dateTime={selected.date}>{selected.date}</time></span>}
         </h2>
         <p className="mt-1 break-words text-[clamp(1.6rem,6cqi,2rem)]/tight font-semibold tracking-tight tabular-nums">
           <PortfolioAmount value={displayedValue} currency={currency} hidden={hidden} />
@@ -65,10 +65,12 @@ export function PortfolioHistoryChart({ history, hidden, currency, stale, curren
         {data && <span className="hidden text-xs text-muted-foreground @min-[520px]/history:block">{period}</span>}
       </div>
     </div>
-    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums text-muted-foreground">
-      <p>Range gain <span className={cn('font-semibold', tone(summary?.gain, hidden))}>{signedAmount(summary?.gain, currency, hidden)}</span></p>
-      <span>{percentage(summary?.estimated_return_percent, hidden)} estimated return</span>
-      <span>Excludes dividends</span>
+    <div className="mt-2 flex min-h-14 flex-wrap content-start items-center gap-x-3 gap-y-1 text-xs tabular-nums text-muted-foreground @min-[340px]/history:min-h-9 @min-[620px]/history:min-h-4">
+      {selected ? <PortfolioDayReadout point={selected} currency={currency} /> : <>
+        <p>Range gain <span className={cn('font-semibold', tone(summary?.gain, hidden))}>{signedAmount(summary?.gain, currency, hidden)}</span></p>
+        <span>{percentage(summary?.estimated_return_percent, hidden)} estimated return</span>
+        <span>Excludes dividends</span>
+      </>}
     </div>
     {error && <p role="alert" className="mt-3 text-sm">{data ? 'Showing saved history. Refresh failed.' : 'Portfolio history could not be loaded.'} {history.errorMessage}{' '}
       <button type="button" onClick={refresh} className="text-primary underline">Retry history</button>
@@ -82,7 +84,7 @@ export function PortfolioHistoryChart({ history, hidden, currency, stale, curren
         <InteractiveAreaChart key={key} data={points} label="Portfolio value" formatValue={n => amount(n, currency)} className={plotHeight}
           reference={showInvested ? { label: 'Net invested', color: 'hsl(var(--muted-foreground))', dashed: true, step: true } : undefined}
           activeIndex={index} onInspect={i => setSelection(i === null ? null : { key, index: i })}
-          renderTooltip={i => <PortfolioHistoryTooltip point={data.points[i]} currency={currency} />}
+          showTooltip={false}
           footer={<>
             {hasTrades && <button type="button" aria-pressed={showFlows} onClick={() => setShowFlows(!showFlows)} className={control}>
               <span className="size-2 rounded-full border-2 border-primary" />Trade days

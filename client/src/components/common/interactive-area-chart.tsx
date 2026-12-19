@@ -25,7 +25,7 @@ type InteractiveAreaChartProps = {
   className?: string
   activeIndex?: number | null
   onInspect?: (index: number | null) => void
-  renderTooltip?: (index: number) => ReactNode
+  showTooltip?: boolean
   // Shares the legend row, so toggling the reference line keeps it in place.
   footer?: ReactNode
 }
@@ -34,7 +34,7 @@ const clamp = (value: number, min: number, max: number) => Math.min(Math.max(val
 const finite = (value: number | null | undefined): value is number => value != null && Number.isFinite(value)
 const fullDate = (date: string) => new Date(`${date}T00:00:00Z`).toLocaleDateString('en', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
 
-export function InteractiveAreaChart({ data, label, formatValue, color = 'hsl(var(--primary))', title, controls, showChange = false, periodLabel = 'in period', reference, hidden = false, showReadout = false, className, activeIndex, onInspect, renderTooltip, footer }: InteractiveAreaChartProps) {
+export function InteractiveAreaChart({ data, label, formatValue, color = 'hsl(var(--primary))', title, controls, showChange = false, periodLabel = 'in period', reference, hidden = false, showReadout = false, className, activeIndex, onInspect, showTooltip = true, footer }: InteractiveAreaChartProps) {
   const uid = useId().replaceAll(':', '')
   const reduce = useReducedMotion()
   const wrapRef = useRef<HTMLDivElement>(null)
@@ -80,7 +80,7 @@ export function InteractiveAreaChart({ data, label, formatValue, color = 'hsl(va
   const x = (i: number) => at(times[i])
   const y = (value: number) => pad.top + (1 - (value - low) / (high - low)) * (bottom - pad.top)
   const ticks = [high, (high + low) / 2, low]
-  const tooltipWidth = Math.min(renderTooltip ? 280 : 164, width)
+  const tooltipWidth = Math.min(164, width)
   const tooltipLeft = inspected === null ? 0 : clamp(x(inspected) - tooltipWidth / 2, 0, Math.max(0, width - tooltipWidth))
   const first = data[0]?.value
   const change = finite(first) && first > 0 && finite(shown?.value) ? (shown.value - first) / first * 100 : null
@@ -205,11 +205,11 @@ export function InteractiveAreaChart({ data, label, formatValue, color = 'hsl(va
           </motion.g>}
         </g>
       </svg>
-      {inspected !== null && <motion.div className="pointer-events-none absolute top-0 z-10 max-w-full [&>div]:max-w-full" initial={{ opacity: 0, x: tooltipLeft }} animate={{ opacity: 1, x: tooltipLeft }} transition={reduce ? { duration: 0 } : { type: 'spring', stiffness: 520, damping: 42, mass: 0.6, opacity: { duration: 0.15 } }} style={{ width: tooltipWidth, left: 0 }}>
-        {renderTooltip ? renderTooltip(inspected) : <div className="rounded-lg border border-border bg-card px-2.5 py-1.5 shadow-sm">
+      {showTooltip && inspected !== null && <motion.div className="pointer-events-none absolute top-0 z-10 max-w-full [&>div]:max-w-full" initial={{ opacity: 0, x: tooltipLeft }} animate={{ opacity: 1, x: tooltipLeft }} transition={reduce ? { duration: 0 } : { type: 'spring', stiffness: 520, damping: 42, mass: 0.6, opacity: { duration: 0.15 } }} style={{ width: tooltipWidth, left: 0 }}>
+        <div className="rounded-lg border border-border bg-card px-2.5 py-1.5 shadow-sm">
           <p className="text-[11px] text-muted-foreground">{fullDate(shown.date)}{projectedLabel}</p>
           <p className="text-sm font-medium tabular-nums" style={{ color }}>{formatValue(shown.value)}</p>
-        </div>}
+        </div>
       </motion.div>}
     </div>
     {(reference || footer) && <div className="mt-3 flex flex-wrap items-center justify-between gap-2">

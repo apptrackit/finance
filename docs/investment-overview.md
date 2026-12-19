@@ -24,7 +24,7 @@ The preview shows the largest known movements. The full breakdown ranks holdings
 
 The breakdown uses the Worker’s portfolio and individual holding summaries from the same history response. The Worker calculates those summaries before sampling daily points. Unknown amounts stay unavailable, and a known gain can coexist with an unavailable daily-linked return. The client never adds up just the visible rows or fills in a missing result.
 
-The **Trade days** control marks dates with purchase or sale cash flows on the curve. Inspect a date with touch, pointer or arrow keys to see both flows separately, including sales and purchases on the same day. A missing portfolio value leaves a gap. The tooltip also shows lifetime gain through that date (`value − net_invested`) when both inputs are known and finite. Its gain percentage requires positive net invested. All chart dates preserve the reporting calendar day.
+The **Trade days** control marks dates with purchase or sale cash flows on the curve. Inspect a date with touch, pointer or arrow keys to see both flows separately, including sales and purchases on the same day. A missing portfolio value leaves a gap. The chart header updates in place, keeping the plot clear. It shows lifetime gain through that date (`value − net_invested`) when both inputs are known and finite. Its gain percentage requires positive net invested. All chart dates preserve the reporting calendar day.
 
 ## Layout and interaction
 

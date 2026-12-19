@@ -104,6 +104,8 @@ it('marks a trade day once and exposes both gross flows when inspecting the char
   const markers = () => container.querySelectorAll('[data-series="value"] circle[stroke]')
   expect(markers()).toHaveLength(1)
   fireEvent.keyDown(slider, { key: 'Home' })
+  expect(slider.parentElement?.children).toHaveLength(1)
+  expect(screen.getByText('Total gain').compareDocumentPosition(slider) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(slider).toHaveAttribute('aria-valuetext', expect.stringContaining('Purchases 90 EUR · Sale proceeds 320 EUR'))
   expect(screen.getByText('Purchases').parentElement).toHaveTextContent('90 EUR')
   expect(screen.getByText('Sale proceeds').parentElement).toHaveTextContent('320 EUR')
