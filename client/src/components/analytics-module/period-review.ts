@@ -104,13 +104,19 @@ export function buildReview(input: Input) {
 
 export type PeriodReview = ReturnType<typeof buildReview>
 
-// One marker per day or calendar month. Both series start at zero.
-export function cumulative(activity: Activity, range: Window, period: TimePeriod) {
+// The plot and its entry list share one-based calendar slots, with zero reserved for the origin.
+export function reviewBuckets(activity: Activity, end: string, period: TimePeriod) {
   if (period === 'allTime') return []
   const index = (date: string) => Number(period === 'month' ? date.slice(8, 10) : date.slice(5, 7))
-  const buckets = Array.from({ length: index(range.end) + 1 }, (): number[] => [])
-  for (const entry of activity.entries) buckets[index(entry.tx.date)].push(entry.value)
+  const buckets = Array.from({ length: index(end) + 1 }, (): ReviewEntry[] => [])
+  for (const entry of activity.entries) buckets[index(entry.tx.date)].push(entry)
+  return buckets
+}
+
+export function cumulative(activity: Activity, range: Window, period: TimePeriod) {
+  const buckets = reviewBuckets(activity, range.end, period)
+  if (!buckets.length) return []
   const points = [0]
-  for (let i = 1; i < buckets.length; i++) points.push(sumAmounts([points[i - 1], ...buckets[i]]))
+  for (let i = 1; i < buckets.length; i++) points.push(sumAmounts([points[i - 1], ...buckets[i].map(entry => entry.value)]))
   return points
 }

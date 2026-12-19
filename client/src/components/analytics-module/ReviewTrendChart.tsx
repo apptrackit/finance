@@ -1,38 +1,34 @@
-import { useEffect, useRef, useState, type PointerEvent } from 'react'
-import { addDays, addMonths, endOfMonth, format, parseISO } from 'date-fns'
+import { useEffect, useRef, useState, type MouseEvent, type RefObject } from 'react'
+import { addMonths, format, parseISO } from 'date-fns'
 import { MoveHorizontal } from 'lucide-react'
 import { formatReportAmount } from '../../lib/amount'
 import type { PeriodReview } from './period-review'
-import { stepPath, type ReviewTrend } from './review-trend'
+import { pointDate, stepPath, type ReviewTrend, type TrendSelection } from './review-trend'
 
 const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumSignificantDigits: 3 })
 
-// The final yearly point can be partway through a month, even on leap day.
-function pointDate(range: PeriodReview['current'], yearly: boolean, index: number, last: number) {
-  const start = parseISO(range.start)
-  const date = index === last ? parseISO(range.end)
-    : yearly ? endOfMonth(addMonths(start, index - 1)) : addDays(start, index - 1)
-  return format(date, 'MMM d, yyyy')
-}
-
-export function ReviewTrendChart({ trend, review, label, currency, color }: {
+export function ReviewTrendChart({ trend, review, label, currency, color, chartRef, selection, onSelect }: {
   trend: ReviewTrend
   review: PeriodReview
   label: string
   currency: string
   color: string
+  chartRef: RefObject<SVGSVGElement | null>
+  selection: TrendSelection
+  onSelect: (selection: TrendSelection) => void
 }) {
-  const ref = useRef<SVGSVGElement>(null)
+  const touch = useRef(false)
   const [width, setWidth] = useState(600)
-  const [active, setActive] = useState<number | null>(null)
+  const active = selection?.index ?? null
+  const pinned = selection?.pinned ?? false
   useEffect(() => {
-    if (!ref.current || typeof ResizeObserver === 'undefined') return
+    if (!chartRef.current || typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver(([entry]) => {
       if (entry.contentRect.width > 0) setWidth(entry.contentRect.width)
     })
-    observer.observe(ref.current)
+    observer.observe(chartRef.current)
     return () => observer.disconnect()
-  }, [])
+  }, [chartRef])
 
   const { current, previous, last, min, max } = trend
   const yearly = review.period === 'year'
@@ -57,23 +53,32 @@ export function ReviewTrendChart({ trend, review, label, currency, color }: {
     const marker = active === null ? values.length - 1 : index
     return {
       stroke, marker, value: values[marker],
-      date: range && index < values.length ? pointDate(range, yearly, index, values.length - 1) : null,
+      date: range && index < values.length ? format(pointDate(range, yearly, index, values.length - 1), 'MMM d, yyyy') : null,
       amount: index < values.length ? formatReportAmount(values[index], true) + ' ' + currency : null,
     }
   })
 
-  const inspect = (event: PointerEvent<SVGSVGElement>) => {
+  const position = (event: MouseEvent<SVGSVGElement>) => {
     const rect = event.currentTarget.getBoundingClientRect()
-    if (!rect.width) return
+    if (!rect.width) return index
     const pixel = (event.clientX - rect.left) * width / rect.width
-    setActive(Math.min(last, Math.max(1, Math.round((pixel - left) / (right - left) * last))))
+    return Math.min(last, Math.max(1, Math.round((pixel - left) / (right - left) * last)))
+  }
+  const preview = (next: number | null) => {
+    if (!pinned && active !== next) onSelect(next === null ? null : { index: next, pinned: false })
+  }
+  const togglePin = (next: number) => {
+    onSelect(pinned && next === index ? null : { index: next, pinned: true })
   }
 
   return <div className="mb-1">
     <div aria-hidden className="grid min-h-11 items-center gap-2 text-xs text-muted-foreground">
       {active === null ? <div className="flex flex-wrap items-center justify-between gap-1">
         <span className="font-medium">{yearly ? 'Monthly' : 'Daily'} running total · {currency}</span>
-        <span className="inline-flex items-center gap-1"><MoveHorizontal className="size-3.5" />Drag to compare</span>
+        <span className="inline-flex items-center gap-1"><MoveHorizontal className="size-3.5" />
+          <span className="hidden [@media(hover:hover)]:inline">Hover to preview</span>
+          <span className="[@media(hover:hover)]:hidden">Tap or drag to pin</span>
+        </span>
       </div> : <div className="grid grid-cols-2 gap-2 tabular-nums">
         {points.map(({ stroke, date, amount }, i) => <div key={i} className="min-w-0">
           {date ?? 'No matching day'}
@@ -81,20 +86,33 @@ export function ReviewTrendChart({ trend, review, label, currency, color }: {
         </div>)}
       </div>}
     </div>
-    <svg ref={ref} width="100%" height="188" role="slider" tabIndex={0}
-      aria-label={label + ' running total. Use arrow keys to compare ' + (yearly ? 'months.' : 'days.')}
+    <svg ref={chartRef} width="100%" height="188" role="slider" tabIndex={0}
+      aria-label={label + ' running total. Use arrow keys to compare ' + (yearly ? 'months' : 'days') + ' and Enter to pin or unpin.'}
       aria-valuemin={1} aria-valuemax={last} aria-valuenow={index}
       aria-valuetext={points.map(point => point.date ? point.date + ' · ' + point.amount : 'No matching day').join(' / ')}
       className="block cursor-crosshair touch-pan-y rounded-lg outline-none select-none focus-visible:ring-2 focus-visible:ring-ring"
-      onPointerMove={inspect} onPointerDown={inspect} onPointerLeave={event => {
-        if (event.pointerType !== 'touch') setActive(null)
+      onPointerMove={event => { if (!pinned) preview(position(event)) }}
+      onPointerDown={event => {
+        touch.current = event.pointerType === 'touch'
+        preview(position(event))
       }}
-      onPointerCancel={() => setActive(null)} onBlur={() => setActive(null)}
+      onPointerUp={event => {
+        // A horizontal swipe may not fire click. A vertical scroll cancels the gesture.
+        if (event.pointerType === 'touch') togglePin(position(event))
+      }}
+      onClick={event => {
+        if (!touch.current) togglePin(position(event))
+      }}
+      onPointerLeave={event => { if (event.pointerType !== 'touch') preview(null) }}
+      onPointerCancel={() => preview(null)} onBlur={() => preview(null)}
       onKeyDown={event => {
-        if (event.key === 'Home') setActive(1)
-        else if (event.key === 'End') setActive(last)
-        else if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') setActive(Math.max(1, index - 1))
-        else if (event.key === 'ArrowRight' || event.key === 'ArrowUp') setActive(Math.min(last, index + 1))
+        if (event.key === 'Enter' || event.key === ' ') {
+          if (!event.repeat) togglePin(index)
+        }
+        else if (event.key === 'Home') onSelect({ index: 1, pinned })
+        else if (event.key === 'End') onSelect({ index: last, pinned })
+        else if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') onSelect({ index: Math.max(1, index - 1), pinned })
+        else if (event.key === 'ArrowRight' || event.key === 'ArrowUp') onSelect({ index: Math.min(last, index + 1), pinned })
         else return
         event.preventDefault()
       }}>
@@ -112,7 +130,8 @@ export function ReviewTrendChart({ trend, review, label, currency, color }: {
           <path d={stepPath(previous, x, y)} stroke={points[0].stroke} strokeWidth="1.75" strokeDasharray="4 5" />
           <path d={line} stroke={color} strokeWidth="2.5" />
         </g>
-        {active !== null && <line x1={x(index)} x2={x(index)} y1={top} y2={bottom} stroke="currentColor" strokeDasharray="3 3" opacity=".45" />}
+        {active !== null && <line x1={x(index)} x2={x(index)} y1={top} y2={bottom} stroke="currentColor"
+          strokeDasharray={pinned ? undefined : '3 3'} opacity={pinned ? .7 : .45} />}
         {points.map(({ value, stroke, marker }, i) => value !== undefined && <circle key={i} cx={x(marker)} cy={y(value)}
           r={active === null ? 3 : 4.5} fill="hsl(var(--card))" stroke={stroke} strokeWidth="2.5" />)}
       </g>
