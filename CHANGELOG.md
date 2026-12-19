@@ -1,16 +1,47 @@
 # Changelog
 
-This file covers every published [GitHub release](https://github.com/apptrackit/finance/releases) through **v4.3**, newest first. Release dates are GitHub publication dates in UTC. Entries summarize the release notes, linked pull requests, and changes between tags.
+This file covers every published [GitHub release](https://github.com/apptrackit/finance/releases) through **v4.4**, newest first. Release dates are GitHub publication dates in UTC. Entries summarize the release notes, linked pull requests, and changes between tags.
 
 Intermediate package/UI version bumps are grouped under the next published GitHub release, rather than presented as separately published releases. The former README's **v1.6.3** notes are retained under v1.7, the release that included them.
 
 ## Unreleased
 
-- See which holdings drove portfolio gains or losses, including positions you sold. Investments now marks trade days, separates purchases and sales from performance, and lets you explore allocation and search holdings by name or ticker. [#231](https://github.com/apptrackit/finance/issues/231)
-- Preview the transactions behind a move in an Analytics comparison chart. Pin a day or month to search its entries or compare the same point in the other period. [#229](https://github.com/apptrackit/finance/issues/229)
-- Open Income, Expenses or Net flow in Analytics to compare running totals on a larger interactive chart. The earlier period is on the left and the selected period opens on the right. [#227](https://github.com/apptrackit/finance/issues/227)
-- See upcoming cash balances and account shortfalls on Dashboard. Filtered totals and calendar activity now reflect matching payments. Compare spending and income in Analytics, open the entries behind each change, and project upcoming payments without changing past balances. [#221](https://github.com/apptrackit/finance/issues/221)
-- Plan variable bills and paychecks, link previous payments, and confirm the actual amount in Dashboard. Payment history compares estimates with posted amounts. Apply migration `022-recurring-confirmation.sql` before updating the API and MCP Workers. [#219](https://github.com/apptrackit/finance/issues/219)
+## v4.4 — 2026-12-19
+
+[GitHub release](https://github.com/apptrackit/finance/releases/tag/v4.4) · [Compare v4.3…v4.4](https://github.com/apptrackit/finance/compare/v4.3...v4.4)
+
+### Highlights
+
+- Spot a cash shortfall before payday and see which payment brings the account back above zero.
+- Estimate variable bills and paychecks, then confirm the amount that cleared.
+- Trace a change in income or spending to the payments behind it.
+- See how much of a portfolio change came from trades and how much came from investment performance.
+
+### Added
+
+- The Recurring planner shows daily balances for the next 30 days or a calendar month. Select a day to see scheduled payments, the lowest balance and when a shortfall ends. Search schedules or open one directly from the payment list. [#216](https://github.com/apptrackit/finance/pull/216)
+- For variable payments, choose a fixed estimate, the last posted amount or the median of up to six recent payments. Link past payments, confirm or skip each occurrence on Dashboard, and compare estimates with actual amounts in Payment history. [#220](https://github.com/apptrackit/finance/pull/220)
+- Dashboard shows the effect of queued payments on cash and flags the first day each account would close below zero. Analytics can project upcoming payments while keeping past balances intact. [#222](https://github.com/apptrackit/finance/pull/222)
+- Analytics ranks category changes against the preceding period. Expand Income, Expenses or Net flow to compare running totals, then pin a day or month to search its entries or inspect the corresponding point in the other period. [#222](https://github.com/apptrackit/finance/pull/222) [#228](https://github.com/apptrackit/finance/pull/228) [#230](https://github.com/apptrackit/finance/pull/230)
+- In Investments, open **What changed** to see gains and losses by holding, including sold and archived positions. Trade markers separate purchases and sale proceeds from performance. Explore allocation or search by name or ticker without changing portfolio totals. [#232](https://github.com/apptrackit/finance/pull/232)
+
+### Changed
+
+- Dashboard totals and calendar activity follow the active payment filters. Summary amounts show whole currency units and stay still when clicked. Hover to see up to two decimal places. [#222](https://github.com/apptrackit/finance/pull/222) [#224](https://github.com/apptrackit/finance/pull/224) [#226](https://github.com/apptrackit/finance/pull/226)
+- Open an account editor from the sidebar without leaving the current page. [#222](https://github.com/apptrackit/finance/pull/222)
+- The Recurring planner and MCP forecast use the same UTC schedule dates and occurrence limits. Forecasts count queued payments once and exclude MCP review drafts. [#216](https://github.com/apptrackit/finance/pull/216) [#220](https://github.com/apptrackit/finance/pull/220)
+- CI now runs Worker and D1 integration tests in parallel groups to avoid timeouts. [#220](https://github.com/apptrackit/finance/pull/220)
+- Bumped the application version to **4.4** in the API version endpoint and Settings.
+
+### Fixed
+
+- Split payments must add up exactly, and editing a note preserves fractional amounts. Account changes and split balance corrections now save together, preventing a payment from posting when the account update fails. [#218](https://github.com/apptrackit/finance/pull/218)
+- Partial schedule edits preserve omitted limits and reject invalid dates, same-account transfers and missing destination amounts for cross-currency transfers. [#216](https://github.com/apptrackit/finance/pull/216)
+
+### Migration and upgrade notes
+
+- Apply `022-recurring-confirmation.sql` before updating the API and MCP Workers. It adds payment history links and estimates, prevents duplicate scheduled occurrences and provides a shared estimate view. JSON exports now report schema `022-recurring-confirmation`. [#220](https://github.com/apptrackit/finance/pull/220)
+- Existing schedules and transfers continue to post automatically. Enable confirmation on individual bills or paychecks as needed. No backfill is required. [#220](https://github.com/apptrackit/finance/pull/220)
 
 ## v4.3 — 2026-12-05
 

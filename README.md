@@ -4,7 +4,7 @@ A self-hosted personal finance app for tracking accounts, transactions, investme
 
 [Changelog](CHANGELOG.md) · [GitHub releases](https://github.com/apptrackit/finance/releases) · [MCP guide](mcp/README.md) · [Contributor and agent guide](AGENTS.md)
 
-The latest published release is [v4.3](https://github.com/apptrackit/finance/releases/tag/v4.3). This README describes the current source tree; see the [v4.3 changelog](CHANGELOG.md#v43--2026-12-05) for release details.
+The latest published release is [v4.4](https://github.com/apptrackit/finance/releases/tag/v4.4). This README describes the current source tree; see the [v4.4 changelog](CHANGELOG.md#v44--2026-12-19) for release details.
 
 ## Contents
 
