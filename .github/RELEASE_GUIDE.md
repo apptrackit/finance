@@ -9,13 +9,13 @@ Use placeholders below: `X.Y` is the new version, `PREV` is the previous publish
 - Versions are `vMAJOR.MINOR` tags (`v3.0`, `v3.1`). The root `package.json` stores the same value without `v` (`"version": "3.1"`); API `/version` and Settings read it through `APP_VERSION`. MCP protocol/worker versions are independent and are not bumped by a release.
 - GitHub release titles use only the tag name, for example `v3.2`. Do not prefix them with the application name; use the same short version heading in release notes.
 - Bump **MINOR** for normal feature and fix releases. Bump **MAJOR** only for a large redesign or an upgrade that needs deliberate user action (breaking API/MCP contract, retired features, non-trivial data migration). Use the version the user asks for; if none is given, propose one with a one-line reason before starting.
-- Find the previous release with `gh release view --repo apptrackit/finance --json tagName,publishedAt` (latest published) and confirm it with `git fetch origin --tags`.
+- Find the previous release with `gh release view --repo 31b4/finance --json tagName,publishedAt` (latest published) and confirm it with `git fetch origin --tags`.
 
 ## 2. Issue and branch
 
 Follow the issue-first workflow in `AGENTS.md`:
 
-- Create (or reuse) a **Task** issue titled `Prepare vX.Y release` from `.github/ISSUE_TEMPLATE/task.md`, with the `documentation` label and Priority `Medium` unless the user says otherwise. Completion criteria should cover: every shipped change since `PREV` is in the changelog, versions agree, README/changelog/release notes agree, checks pass, and the release targets the merged release commit.
+- Create (or reuse) a **Task** issue titled `Prepare vX.Y release` from `.github/ISSUE_TEMPLATE/task.md`, with the `documentation` label. Completion criteria should cover: every shipped change since `PREV` is in the changelog, versions agree, README/changelog/release notes agree, checks pass, and the release targets the merged release commit.
 - Branch from freshly fetched `origin/main`: `task/<n>-vX-Y-release` (dots become dashes, e.g. `task/86-v3-1-release`).
 
 ## 3. Audit everything since the previous release
@@ -29,7 +29,7 @@ git log PREV..origin/main --first-parent --date=short --format='%h %ad %s'
 # Every non-merge commit (catches fixes pushed directly to main)
 git log PREV..origin/main --no-merges --format='%h %s'
 # PR titles and bodies for context
-gh pr list --repo apptrackit/finance --state merged --base main --search 'merged:>=<PREV publish date>' --limit 100 --json number,title,body,url
+gh pr list --repo 31b4/finance --state merged --base main --search 'merged:>=<PREV publish date>' --limit 100 --json number,title,body,url
 ```
 
 - Check every merged PR **and** every direct commit to `main` against `Unreleased`. Read the PR body or diff when a title is vague.
@@ -44,7 +44,7 @@ The changelog is a **recap for a person upgrading**, not a commit log. Describe 
 - **Order by user impact.** Most important first within each section: financial correctness and data safety, then major features, then smaller UI changes, then maintenance.
 - **Keep bullets short**: one to three sentences. Prefer what the user can now do or what behaves differently over how it was built.
 - **Collapse maintenance.** Tests, CI, refactors, docs, and contributor workflow go in one or two bullets at the end of `Changed` (or a `Changed — maintenance` subsection), not one bullet per PR.
-- **Link sources** at the end of each bullet: `[#78](https://github.com/apptrackit/finance/pull/78)`. Link the PR; link the issue only when there is no PR. Link a direct commit as `[short description](https://github.com/apptrackit/finance/commit/<sha>)`.
+- **Link sources** at the end of each bullet: `[#78](https://github.com/31b4/finance/pull/78)`. Link the PR; link the issue only when there is no PR. Link a direct commit as `[short description](https://github.com/31b4/finance/commit/<sha>)`.
 - Omit sections that would be empty.
 
 Rename the `Unreleased` heading to the release and add a fresh empty `## Unreleased` above it. Use this structure:
@@ -54,7 +54,7 @@ Rename the `Unreleased` heading to the release and add a fresh empty `## Unrelea
 
 ## vX.Y — YYYY-MM-DD
 
-[GitHub release](https://github.com/apptrackit/finance/releases/tag/vX.Y) · [Compare PREV…vX.Y](https://github.com/apptrackit/finance/compare/PREV...vX.Y)
+[GitHub release](https://github.com/31b4/finance/releases/tag/vX.Y) · [Compare PREV…vX.Y](https://github.com/31b4/finance/compare/PREV...vX.Y)
 
 ### Highlights
 
@@ -62,17 +62,17 @@ Rename the `Unreleased` heading to the release and add a fresh empty `## Unrelea
 
 ### Added
 
-- New capability. [#123](https://github.com/apptrackit/finance/pull/123)
+- New capability. [#123](https://github.com/31b4/finance/pull/123)
 
 ### Changed
 
-- Changed behavior the user will notice. [#124](https://github.com/apptrackit/finance/pull/124)
+- Changed behavior the user will notice. [#124](https://github.com/31b4/finance/pull/124)
 - Maintenance: CI, tests, deployment tooling, and contributor workflow. [#125](…), [#126](…)
 - Bumped the root application version to **X.Y**, used by the API version endpoint and Settings.
 
 ### Fixed
 
-- Defect and its visible effect. [#127](https://github.com/apptrackit/finance/pull/127)
+- Defect and its visible effect. [#127](https://github.com/31b4/finance/pull/127)
 
 ### Removed
 
@@ -117,7 +117,7 @@ Also run the client suite on Node 26 when it is available, matching CI. Then con
 - Create a **draft** release so the user can review the notes alongside the PR:
 
 ```bash
-gh release create vX.Y --repo apptrackit/finance --draft \
+gh release create vX.Y --repo 31b4/finance --draft \
   --target "$(git rev-parse HEAD)" \
   --title "vX.Y" \
   --notes-file /tmp/finance-vX.Y-release.md
@@ -130,18 +130,18 @@ Stop and ask the user before merging and publishing; `AGENTS.md` forbids merging
 After approval and once CI (`CI passed`) is green:
 
 ```bash
-gh pr merge <pr> --repo apptrackit/finance --merge --match-head-commit <release-commit-sha>
+gh pr merge <pr> --repo 31b4/finance --merge --match-head-commit <release-commit-sha>
 git fetch origin main
 # The merge commit must contain exactly the reviewed release tree
 git diff --exit-code <release-commit-sha> <merge-commit-sha>
-gh release edit vX.Y --repo apptrackit/finance --target <merge-commit-sha> --draft=false --latest
+gh release edit vX.Y --repo 31b4/finance --target <merge-commit-sha> --draft=false --latest
 ```
 
 Use a merge commit (not squash) so `PREV..vX.Y` keeps the full history.
 
 ## 9. After publishing
 
-- Verify: `gh release view vX.Y --repo apptrackit/finance --json name,tagName,isDraft,publishedAt,targetCommitish,url` shows a published, latest release whose title equals its tag name and whose tag points at the merge commit, and the release body matches the changelog section.
+- Verify: `gh release view vX.Y --repo 31b4/finance --json name,tagName,isDraft,publishedAt,targetCommitish,url` shows a published, latest release whose title equals its tag name and whose tag points at the merge commit, and the release body matches the changelog section.
 - Check `publishedAt` (UTC) against the date in the changelog heading. If they differ, open a small follow-up PR that corrects the heading date and the README anchor. This is the only routine post-release changelog edit.
 - Fast-forward local `main` (`git switch main && git merge --ff-only origin/main`), confirm the release issue closed, and tick its completion checkboxes.
 - Tell the user the release URL and that the app has **not** been deployed. Deploy only when asked (`npm run deploy`, which applies pending migrations first; see `AGENTS.md`).

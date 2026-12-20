@@ -2,9 +2,9 @@
 
 A self-hosted personal finance app for tracking accounts, transactions, investments, and cash flow. The React client runs on Cloudflare Pages, with a Workers API and D1 database. An optional MCP Worker connects your finance data to ChatGPT for analysis, reviewable transaction drafts, and saved financial forecasts.
 
-[Changelog](CHANGELOG.md) · [GitHub releases](https://github.com/apptrackit/finance/releases) · [MCP guide](mcp/README.md) · [Contributor and agent guide](AGENTS.md)
+[Changelog](CHANGELOG.md) · [GitHub releases](https://github.com/31b4/finance/releases) · [MCP guide](mcp/README.md) · [Contributor and agent guide](AGENTS.md)
 
-The latest published release is [v4.4](https://github.com/apptrackit/finance/releases/tag/v4.4). This README describes the current source tree; see the [v4.4 changelog](CHANGELOG.md#v44--2026-12-19) for release details.
+The latest published release is [v4.4](https://github.com/31b4/finance/releases/tag/v4.4). This README describes the current source tree; see the [v4.4 changelog](CHANGELOG.md#v44--2026-12-19) for release details.
 
 ## Contents
 
@@ -215,7 +215,7 @@ Run commands from the repository root unless a command explicitly changes direct
 ### Install and configure
 
 ```bash
-git clone https://github.com/apptrackit/finance.git
+git clone https://github.com/31b4/finance.git
 cd finance
 npm ci
 

@@ -37,10 +37,10 @@ The main-branch ruleset **Require complete CI on main** requires **CI passed** f
 The source policy is [`.github/rulesets/main-ci.json`](../.github/rulesets/main-ci.json). GitHub stores the effective rules separately from Git: editing that file alone does not apply a settings change. Audit the live rules with:
 
 ```bash
-gh api repos/apptrackit/finance/rules/branches/main
-gh api repos/apptrackit/finance/rulesets
+gh api repos/31b4/finance/rules/branches/main
+gh api repos/31b4/finance/rulesets
 # Inspect the matching ID to verify enforcement, branch scope, and bypass_actors:
-gh api repos/apptrackit/finance/rulesets/RULESET_ID
+gh api repos/31b4/finance/rulesets/RULESET_ID
 ```
 
 This CI-only ruleset is separate from the existing review/force-push/deletion protection. In particular, making CI mandatory for administrators does not change the existing administrator review exemption. The original check names are retained for compatibility.
