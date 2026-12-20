@@ -1,6 +1,6 @@
 # Investment accounting contract — version 1
 
-Status: implementation contract for [#126](https://github.com/apptrackit/finance/issues/126), under epic [#123](https://github.com/apptrackit/finance/issues/123). This PR changes documentation and synthetic examples only. It does not change schema, balances, endpoints, or displayed calculations. The rules below are requirements for the child implementations, not a claim that today's app already follows them.
+Status: implementation contract for [#126](https://github.com/31b4/finance/issues/126), under epic [#123](https://github.com/31b4/finance/issues/123). This PR changes documentation and synthetic examples only. It does not change schema, balances, endpoints, or displayed calculations. The rules below are requirements for the child implementations, not a claim that today's app already follows them.
 
 The product keeps direct **cash ↔ holding** entry. A holding account represents one instrument or manually valued asset, not a brokerage cash wallet. `investment_transactions` remains the investment activity ledger; linked `transactions` rows remain the actual cash ledger. The completed #122 / #125 relationship is the foundation.
 
