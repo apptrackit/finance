@@ -5,6 +5,8 @@ export const ConfirmAmountSchema = z.object({
   expected_updated_at: z.number().int().nonnegative(),
 }).strict()
 
+export const RevertActualSchema = ConfirmAmountSchema.pick({ expected_updated_at: true })
+
 const dateRegex = /^\d{4}-\d{2}-\d{2}$/
 
 export const CreateTransactionSchema = z.object({

@@ -1,3 +1,4 @@
+import { rememberActual } from '../../shared/recurring-undo'
 import type { AccountRow, CategoryRow, Env, TransactionRow } from './types'
 import { assertDate, clampLimit } from './validation'
 import { sha256 } from './financial-outlook'
@@ -5,6 +6,10 @@ import { transferReviewView } from './transfer-review-corrections'
 import { SplitDraftService } from './split-drafts'
 
 type DraftRow = TransactionRow & {
+  recurring_undo: string | null
+  schedule_id: string | null
+  occurrence_date: string | null
+  estimated_amount: number | null
   account_name: string
   account_currency: string
   account_type: string
@@ -12,6 +17,7 @@ type DraftRow = TransactionRow & {
   category_name: string | null
 }
 type DraftView = {
+  schedule_id?: string; occurrence_date?: string; estimated_amount?: number
   id: string; type: 'income' | 'expense'; amount: number; signed_amount: number
   date: string; account_id: string; account_name: string; currency: string
   category_id: string | null; category_name: string | null; description: string | null
@@ -19,11 +25,11 @@ type DraftView = {
   review_source: string; review_batch_id: string | null; review_flags: string[]
   created_at: number | null; updated_at: number | null; description_is_untrusted_data: true
 }
-type Operation = { draft_id: string; action: 'edit' | 'decline'; changes?: Partial<{
+type Operation = { draft_id: string; action: 'edit' | 'decline' | 'set_actual'; changes?: Partial<{
   type: 'income' | 'expense'; amount: number; date: string; account_id: string
   category_id: string | null; description: string | null; exclude_from_estimate: boolean
 }> }
-type StoredItem = { action: 'edit' | 'decline'; before: DraftView; after: DraftView; snapshot: {
+type StoredItem = { action: 'edit' | 'decline' | 'set_actual'; before: DraftView; after: DraftView; snapshot: {
   amount: number; account_id: string; category_id: string | null; description: string | null
   date: string; exclude_from_estimate: number; review_flags: string; created_at: number | null
   updated_at: number | null; review_batch_id: string | null
@@ -38,6 +44,11 @@ const SELECT = `SELECT t.*, a.name AS account_name, a.currency AS account_curren
   JOIN accounts a ON a.id = t.account_id LEFT JOIN categories c ON c.id = t.category_id`
 const REVIEW = "t.status = 'pending' AND t.pending_kind = 'mcp_review' AND t.review_source = 'chatgpt_mcp' AND a.type != 'investment'"
 const ACTIVE = `${REVIEW} AND t.linked_transaction_id IS NULL AND t.split_id IS NULL`
+const RECURRING = `t.status = 'pending' AND t.pending_kind = 'upcoming'
+  AND t.schedule_id IS NOT NULL AND t.occurrence_date IS NOT NULL AND t.estimated_amount IS NOT NULL
+  AND t.date <= ? AND t.linked_transaction_id IS NULL AND t.split_id IS NULL
+  AND a.type != 'investment' AND a.archived_at IS NULL AND COALESCE(a.is_locked, 0) = 0`
+const today = () => new Date().toISOString().slice(0, 10)
 const STALE = '[stale_draft] A draft or its account/category changed after preview; refresh the list and prepare again'
 
 function flags(value: string | null | undefined): string[] {
@@ -49,6 +60,8 @@ function flags(value: string | null | undefined): string[] {
 
 function view(row: DraftRow): DraftView {
   return {
+    ...(row.pending_kind === 'upcoming' && row.schedule_id && row.occurrence_date && row.estimated_amount != null
+      ? { schedule_id: row.schedule_id, occurrence_date: row.occurrence_date, estimated_amount: row.estimated_amount } : {}),
     id: row.id, type: row.amount > 0 ? 'income' : 'expense', amount: Math.abs(row.amount), signed_amount: row.amount,
     date: row.date, account_id: row.account_id, account_name: row.account_name, currency: row.account_currency,
     category_id: row.category_id ?? null, category_name: row.category_name ?? null,
@@ -104,12 +117,14 @@ export class ReviewCorrectionService {
   async list(args: Record<string, unknown>) {
     const limit = clampLimit(args.limit, 50)
     const cursor = decodeQueueCursor(args.cursor)
-    const rows = (await this.env.DB.prepare(`${SELECT} WHERE ${REVIEW}
+    const includeRecurring = args.include_recurring === true
+    const filter = includeRecurring ? `((${REVIEW}) OR (${RECURRING}))` : REVIEW
+    const rows = (await this.env.DB.prepare(`${SELECT} WHERE ${filter}
       AND (t.linked_transaction_id IS NULL OR t.amount < 0)
       AND (t.split_id IS NULL OR t.id = (SELECT o.id FROM transactions o WHERE o.split_id = t.split_id ORDER BY o.created_at, o.id LIMIT 1))
       ${cursor ? 'AND (t.created_at > ? OR (t.created_at = ? AND t.id > ?))' : ''}
       ORDER BY t.created_at ASC, t.id ASC LIMIT ?`)
-      .bind(...(cursor ? [cursor.created_at, cursor.created_at, cursor.id] : []), limit + 1).all<DraftRow>()).results
+      .bind(...(includeRecurring ? [today()] : []), ...(cursor ? [cursor.created_at, cursor.created_at, cursor.id] : []), limit + 1).all<DraftRow>()).results
     const hasMore = rows.length > limit
     const page = rows.slice(0, limit)
     const last = page.at(-1)
@@ -156,6 +171,23 @@ export class ReviewCorrectionService {
       const id = assertUuid(operation.draft_id, `operations[${index}].draft_id`)
       if (seen.has(id)) throw new Error(`operations[${index}].draft_id is repeated`)
       seen.add(id)
+      if (operation.action === 'set_actual') {
+        const due = await this.env.DB.prepare(`${SELECT} WHERE t.id = ? AND ${RECURRING}`).bind(id, today()).first<DraftRow>()
+        if (!due || !due.amount) throw new Error('[draft_unavailable] Expected a due recurring payment on an unlocked account')
+        const changes = operation.changes
+        if (!changes || Object.keys(changes).some(key => key !== 'date' && key !== 'amount')) {
+          throw new Error('set_actual accepts only amount and date')
+        }
+        const amount = changes.amount
+        const date = assertDate(changes.date ?? due.date, 'date')
+        if (typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0 || amount > 1e15 || date > today()) {
+          throw new Error('Expected a positive actual amount and a non-future date')
+        }
+        const before = view(due)
+        const after = { ...before, amount, signed_amount: Math.sign(due.amount) * amount, date, review_source: 'chatgpt_mcp' }
+        items.push({ action: 'set_actual', before, after, snapshot: snapshot(due) })
+        continue
+      }
       const row = await this.target(id)
       assertTarget(row)
       if (row.account_locked) throw new Error(`operations[${index}] targets a locked account`)
@@ -200,7 +232,7 @@ export class ReviewCorrectionService {
     let items: StoredItem[]
     try { items = JSON.parse(proposal.items_json) as StoredItem[] } catch { throw new Error('[proposal_corrupt] Stored proposal is invalid') }
     if (Array.isArray(items) && items.some(item => (item as { kind?: string } | null)?.kind === 'split')) throw new Error('[proposal_corrupt] proposal belongs to split corrections; use apply_mcp_split_corrections')
-    if (!Array.isArray(items) || items.length < 1 || items.length > 20 || items.some(item => !item?.before?.id || !item.after || !item.snapshot || !['edit', 'decline'].includes(item.action))) {
+    if (!Array.isArray(items) || items.length < 1 || items.length > 20 || items.some(item => !item?.before?.id || !item.after || !item.snapshot || !['edit', 'decline', 'set_actual'].includes(item.action))) {
       throw new Error('[proposal_corrupt] Stored proposal is invalid')
     }
     return items
@@ -211,7 +243,9 @@ export class ReviewCorrectionService {
       idempotent_replay: replay, drafts: items.map(({ action, after, snapshot: before }) => ({
         action, ...after, updated_at: Math.max(appliedAt, (before.updated_at ?? 0) + 1),
       })),
-      effect: 'Only pending MCP review drafts changed. No balance, posted transaction, or upcoming projection changed.' }
+      effect: items.some(item => item.action === 'set_actual')
+        ? 'Recurring actuals update pending projections. Confirm in Needs review to post. No balance changed.'
+        : 'Only pending MCP review drafts changed. No balance, posted transaction, or upcoming projection changed.' }
   }
 
   async apply(args: Record<string, unknown>) {
@@ -227,8 +261,15 @@ export class ReviewCorrectionService {
     }
     if (proposal.consumed_at !== null) throw new Error('[proposal_already_consumed] Proposal was already consumed')
     if (Date.now() >= proposal.expires_at) throw new Error('[proposal_expired] Prepare a fresh preview and confirm again')
+    const recurringRows = new Map<string, DraftRow>()
     for (const item of items) {
       const row = await this.target(item.before.id)
+      if (item.action === 'set_actual') {
+        if (!row || row.account_locked || JSON.stringify(view(row)) !== JSON.stringify(item.before)
+          || JSON.stringify(snapshot(row)) !== JSON.stringify(item.snapshot)) throw new Error(STALE)
+        recurringRows.set(row.id, row)
+        continue
+      }
       if (!row || JSON.stringify(snapshot(row)) !== JSON.stringify(item.snapshot)
         || row.status !== 'pending' || row.pending_kind !== 'mcp_review' || row.review_source !== 'chatgpt_mcp'
         || row.linked_transaction_id || row.account_name !== item.before.account_name || row.account_currency !== item.before.currency
@@ -248,14 +289,20 @@ export class ReviewCorrectionService {
     for (const item of items) {
       const s = item.snapshot
       const after = item.after
-      const guard = `${ACTIVE} AND t.id = ? AND t.amount = ? AND t.account_id = ? AND t.category_id IS ?
+      const recurring = item.action === 'set_actual'
+      const target = recurring
+        ? `${RECURRING} AND t.schedule_id = ? AND t.occurrence_date = ? AND t.estimated_amount = ? AND t.review_source = ? AND t.recurring_undo IS ?`
+        : ACTIVE
+      const guard = `${target} AND t.id = ? AND t.amount = ? AND t.account_id = ? AND t.category_id IS ?
         AND t.description IS ? AND t.date = ? AND COALESCE(t.exclude_from_estimate, 0) = ?
         AND t.review_flags = ? AND t.created_at IS ? AND t.updated_at IS ? AND t.review_batch_id IS ?
         AND a.name = ? AND a.currency = ? AND c.name IS ? AND COALESCE(a.is_locked, 0) = 0 AND a.type != 'investment'
         AND EXISTS (SELECT 1 FROM accounts na WHERE na.id = ? AND na.name = ? AND na.currency = ?
           AND COALESCE(na.is_locked, 0) = 0 AND na.type != 'investment')
         AND (? IS NULL OR EXISTS (SELECT 1 FROM categories nc WHERE nc.id = ? AND nc.name = ? AND nc.type = ?))`
-      const guardValues = [item.before.id, s.amount, s.account_id, s.category_id, s.description, s.date,
+      const guardValues = [
+        ...(recurring ? [today(), item.before.schedule_id!, item.before.occurrence_date!, item.before.estimated_amount!, item.before.review_source, recurringRows.get(after.id)?.recurring_undo ?? null] : []),
+        item.before.id, s.amount, s.account_id, s.category_id, s.description, s.date,
         s.exclude_from_estimate, s.review_flags, s.created_at, s.updated_at, s.review_batch_id,
         item.before.account_name, item.before.currency, item.before.category_name, after.account_id, after.account_name, after.currency,
         after.category_id, after.category_id, after.category_name, after.type]
@@ -263,10 +310,16 @@ export class ReviewCorrectionService {
       statements.push(this.env.DB.prepare(`INSERT INTO audit_log (id, action, entity, entity_id, details, created_at)
         VALUES (?, ?, 'transaction', (SELECT t.id FROM transactions t JOIN accounts a ON a.id = t.account_id
           LEFT JOIN categories c ON c.id = t.category_id WHERE ${guard}), ?, ?)`)
-        .bind(crypto.randomUUID(), item.action === 'edit' ? 'UPDATE' : 'DECLINE', ...guardValues,
+        .bind(crypto.randomUUID(), item.action === 'decline' ? 'DECLINE' : 'UPDATE', ...guardValues,
           JSON.stringify({ origin: 'chatgpt_mcp', proposal_id: id, action: item.action }), now))
       const updatedAt = Math.max(now, (s.updated_at ?? 0) + 1)
-      if (item.action === 'edit') {
+      if (recurring) {
+        const row = recurringRows.get(after.id)!
+        const unchanged = row.review_source === 'chatgpt_mcp' && row.amount === after.signed_amount && row.date === after.date
+        const prior = unchanged ? row.recurring_undo : rememberActual(row)
+        statements.push(this.env.DB.prepare(`UPDATE transactions SET amount = ?, date = ?, review_source = 'chatgpt_mcp',
+          recurring_undo = ?, updated_at = ? WHERE id = ?`).bind(after.signed_amount, after.date, prior, updatedAt, after.id))
+      } else if (item.action === 'edit') {
         statements.push(this.env.DB.prepare(`UPDATE transactions SET account_id = ?, category_id = ?, amount = ?, description = ?,
           date = ?, exclude_from_estimate = ?, updated_at = ? WHERE id = ?`)
           .bind(after.account_id, after.category_id, after.signed_amount, after.description, after.date,

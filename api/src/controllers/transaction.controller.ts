@@ -98,6 +98,12 @@ export class TransactionController {
     }
   }
 
+  async revertActual(c: Context<{ Bindings: Bindings }>) {
+    const { expected_updated_at } = c.get('validatedBody') as { expected_updated_at: number }
+    const tx = await this.transactionService.revertActual(c.req.param('id'), expected_updated_at, this.getClientDate(c))
+    return c.json(TransactionMapper.toResponseDto(tx))
+  }
+
   async confirm(c: Context<{ Bindings: Bindings }>) {
     try {
       const id = c.req.param('id')

@@ -13,6 +13,7 @@ export interface Transaction {
   linked_transaction_id?: string
   exclude_from_estimate?: boolean
   schedule_id?: string | null
+  recurring_undo?: string | null
   occurrence_date?: string | null
   estimated_amount?: number | null
   is_recurring?: boolean

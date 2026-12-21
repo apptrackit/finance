@@ -14,7 +14,7 @@ import { AccountFilterSelect } from '../common/AccountFilterSelect'
 import { Select } from '../common/select'
 import { Card, CardContent, CardHeader, CardTitle } from '../common/card'
 import { Modal } from '../common/modal'
-import { CalendarDays, List, Plus, X, ArrowDownLeft, ArrowUpRight, Receipt, Pencil, Trash2, Check, ArrowRightLeft, ChevronDown, MoreHorizontal, SlidersHorizontal, Split, Search, Clock, AlertCircle, Loader2, ClipboardList } from 'lucide-react'
+import { CalendarDays, List, Plus, X, ArrowDownLeft, ArrowUpRight, Receipt, Pencil, Trash2, Check, ArrowRightLeft, ChevronDown, MoreHorizontal, SlidersHorizontal, Split, Search, Clock, AlertCircle, Loader2, Undo2, ArrowRight, ClipboardList } from 'lucide-react'
 import { format, startOfMonth, endOfMonth, differenceInCalendarDays, parseISO } from 'date-fns'
 import { API_BASE_URL, apiFetch } from '../../config'
 import { usePrivacy } from '../../context/PrivacyContext'
@@ -929,7 +929,7 @@ export function TransactionList({
       account_id: tx.account_id,
       to_account_id: '',
       category_id: tx.category_id || '',
-      amount: amountValue,
+      amount: tx.occurrence_date ? draftOf(tx) : amountValue,
       amount_to: '',
       description: tx.description || '',
       date: tx.date,
@@ -1015,6 +1015,79 @@ export function TransactionList({
     if (!tx.occurrence_date) return tx.amount
     const amount = parseAmount(draftOf(tx))
     return amount && amount > 0 ? Math.sign(tx.amount) * amount : null
+  }
+
+  const hasInlineChange = (tx: Transaction) => draftOf(tx) !== formatAmount(Math.abs(tx.amount))
+  const revertActual = async (tx: Transaction) => {
+    if (pendingActionId) return
+    const inline = hasInlineChange(tx)
+    const target = inline ? tx : tx.revert_preview
+    if (!target || privacyMode === 'hidden') return
+    const original = target.amount === tx.estimated_amount && target.date === tx.occurrence_date
+    const destination = target.review_source === 'chatgpt_mcp' ? 'MCP edit' : original ? 'Original estimate' : 'Previous edit'
+    const current = actualOf(tx)
+    const showDate = target.date !== tx.date
+    const from = current === null ? 'Incomplete' : nativeAmount(current, tx.account_id, false)
+    const to = nativeAmount(target.amount, tx.account_id, false)
+    const stacked = Math.max(from.length, to.length) > 10
+    const amountColumn = (label: string, value: string, restored = false) => (
+      <div className="min-w-0 text-center">
+        <div className="text-xs font-medium text-muted-foreground">{label}</div>
+        <div className={cn('mt-1 text-xl font-semibold tracking-tight tabular-nums [overflow-wrap:anywhere] sm:text-2xl',
+          restored ? 'text-primary' : 'text-foreground', value === 'Incomplete' && 'text-sm sm:text-base')}>
+          {value}
+        </div>
+      </div>
+    )
+    const approved = await confirm({
+      title: 'Revert this change?',
+      message: 'The payment will stay pending.',
+      preview: <>
+        <div className={cn('mt-3 grid items-center gap-2 rounded-xl border border-border bg-background px-2 py-4',
+          stacked ? 'grid-cols-1' : 'grid-cols-[1fr_auto_1fr]')}>
+          {amountColumn('Current', from)}
+          <ArrowRight aria-hidden="true" className={cn('size-7 justify-self-center text-primary', stacked ? 'rotate-90' : 'mt-5')} />
+          {amountColumn('Revert to', to, true)}
+        </div>
+        <dl className="mt-4 grid grid-cols-[auto_1fr] items-baseline gap-x-3 gap-y-2 text-sm">
+          <dt className="text-muted-foreground">Payment</dt>
+          <dd className="text-right font-medium [overflow-wrap:anywhere]">{tx.description || getCategoryName(tx.category_id)}</dd>
+          <dt className="text-muted-foreground">Account</dt>
+          <dd className="text-right [overflow-wrap:anywhere]">{getAccountName(tx.account_id)}</dd>
+          <dt className="text-muted-foreground">Restoring</dt>
+          <dd className="text-right font-medium">{destination}</dd>
+          <dt className="text-muted-foreground">Date</dt>
+          <dd className="flex flex-wrap items-center justify-end gap-x-1.5 text-right">
+            {showDate && <><span className="text-muted-foreground">{format(parseISO(tx.date), 'MMM d, yyyy')}</span><span>→</span></>}
+            <span>{format(parseISO(target.date), 'MMM d, yyyy')}</span>
+          </dd>
+        </dl>
+      </>,
+      confirmText: 'Revert',
+      cancelText: 'Cancel',
+    })
+    if (!approved) return
+    if (inline) {
+      setActualDrafts(prev => {
+        const next = { ...prev }
+        delete next[draftKey(tx)]
+        return next
+      })
+      return
+    }
+    setPendingActionId(tx.id)
+    try {
+      await apiFetch(`${API_BASE_URL}/transactions/${tx.id}/revert-actual`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ expected_updated_at: tx.updated_at }),
+      })
+      onTransactionAdded()
+    } catch (error) {
+      showAlert({ type: 'error', message: error instanceof Error ? error.message : 'Could not revert the payment.' })
+    } finally {
+      setPendingActionId(null)
+    }
   }
 
   const handleConfirmUpcoming = async (tx: Transaction) => {
@@ -1425,12 +1498,15 @@ export function TransactionList({
     const dateLabel = format(parseISO(tx.date), 'MMM d, yyyy')
     const statusLabel = ready ? daysLate > 0 ? `${daysLate} day${daysLate === 1 ? '' : 's'} late` : 'Due today' : `Expected ${dateLabel}`
     const recurring = !!tx.occurrence_date
+    const inlineChanged = recurring && hasInlineChange(tx)
+    const editedByMcp = recurring && !inlineChanged && tx.review_source === 'chatgpt_mcp'
     const editable = recurring && ready && !locked && privacyMode !== 'hidden'
     const actionName = recurring ? 'recurring payment' : linked ? 'transfer review draft' : group ? isReview ? 'split review draft' : 'split' : isReview ? 'MCP draft' : 'transaction'
     const busy = pendingActionId === tx.id
     return <div key={tx.id} className={cn(
       'grid items-center gap-2 border-t border-border px-3 py-3 sm:flex sm:flex-wrap sm:gap-3 sm:px-4',
       isReview ? 'grid-cols-[minmax(6rem,1fr)_auto_auto] bg-violet-50/80 dark:bg-violet-400/8' : 'grid-cols-[minmax(0,1fr)_auto_auto]',
+      editedByMcp && 'bg-violet-50/80 dark:bg-violet-400/8',
       editable && 'max-sm:grid-cols-[minmax(0,1fr)_auto]',
       isReview && (detailsOpen ? 'max-sm:grid-cols-[minmax(0,1fr)_auto]' : 'max-[375px]:grid-cols-[minmax(0,1fr)_auto]'),
     )}>
@@ -1438,7 +1514,7 @@ export function TransactionList({
         {tx.linked_transaction_id ? <ArrowRightLeft className="h-4 w-4" /> : group ? <Split className="h-4 w-4" /> : getCategoryIcon(tx.category_id)}
       </div>
       <div className={cn('min-w-0 flex-1', editable && 'max-sm:col-span-full', isReview && !detailsOpen && 'max-[375px]:col-span-full')}>
-        <p className="flex items-center gap-2 text-sm font-medium"><button type="button" disabled={locked} aria-expanded={detailsOpen} aria-label={`More actions for ${tx.description || (group ? 'split' : getCategoryName(tx.category_id))}`} onClick={() => setPendingDetails(detailsOpen ? null : tx.id)} className="flex min-w-0 items-center gap-1 text-left"><span className="truncate">{tx.description || (linked ? 'Transfer' : group ? 'Split' : getCategoryName(tx.category_id))}</span><MoreHorizontal className="h-3 w-3 shrink-0 text-muted-foreground sm:hidden" /></button>{renderRecentBadge(tx)}</p>
+        <p className="flex items-center gap-2 text-sm font-medium"><button type="button" disabled={locked} aria-expanded={detailsOpen} aria-label={`More actions for ${tx.description || (group ? 'split' : getCategoryName(tx.category_id))}`} onClick={() => setPendingDetails(detailsOpen ? null : tx.id)} className="flex min-w-0 items-center gap-1 text-left"><span className="truncate">{tx.description || (linked ? 'Transfer' : group ? 'Split' : getCategoryName(tx.category_id))}</span><MoreHorizontal className="h-3 w-3 shrink-0 text-muted-foreground sm:hidden" /></button>{!editedByMcp && renderRecentBadge(tx)}</p>
         <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
           {isReview && <span className="shrink-0 whitespace-nowrap rounded-md bg-violet-200/70 px-1.5 py-0.5 font-semibold text-violet-800 dark:bg-violet-400/20 dark:text-violet-200">MCP draft</span>}
           <p className="truncate">
@@ -1446,7 +1522,20 @@ export function TransactionList({
             {linked ? `${getAccountName(outgoing.account_id)} → ${getAccountName(incoming!.account_id)}` : group ? `Split · ${group.length} lines · ${getAccountName(tx.account_id)}` : `${getCategoryName(tx.category_id)} · ${getAccountName(tx.account_id)}`} · {dateLabel}
           </p>
         </div>
-        {recurring && <p className="mt-1 text-xs text-muted-foreground">Recurring{ready ? <> · Estimate {nativeAmount(tx.estimated_amount ?? tx.amount, tx.account_id, false)}</> : ' estimate'}{ready && privacyMode === 'hidden' && ' · Show amounts to confirm'}</p>}
+        {recurring && <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground">
+          <span className="rounded-md bg-primary/10 px-1.5 py-0.5 font-semibold text-primary">Recurring</span>
+          {editedByMcp && <span className="rounded-md bg-violet-200/70 px-1.5 py-0.5 font-semibold text-violet-800 dark:bg-violet-400/20 dark:text-violet-200">Edited via MCP</span>}
+          {ready && <span>Estimate {nativeAmount(tx.estimated_amount ?? tx.amount, tx.account_id, false)}</span>}
+          {tx.occurrence_date && tx.date !== tx.occurrence_date && <span>· Scheduled {format(parseISO(tx.occurrence_date), 'MMM d, yyyy')}</span>}
+          {!locked && privacyMode !== 'hidden' && (inlineChanged || tx.revert_preview) && (
+            <button type="button" className="inline-flex min-h-7 items-center gap-1 rounded-md px-1.5 font-medium text-primary hover:bg-primary/10 disabled:opacity-50"
+              disabled={pendingActionId !== null} onClick={() => revertActual(tx)}
+              title={inlineChanged ? 'Restore the saved amount' : 'Restore the previous amount and date'}>
+              <Undo2 className="h-3.5 w-3.5" />Revert
+            </button>
+          )}
+          {ready && privacyMode === 'hidden' && <span>Show amounts to confirm</span>}
+        </div>}
         {isReview && !ready && <p className="mt-1 text-xs text-muted-foreground">Confirm on {dateLabel}</p>}
         {hasPossibleDuplicateFlag(tx.review_flags) && <span className="mt-1 inline-flex items-center gap-1 text-xs text-amber-700 dark:text-amber-300"><AlertCircle className="h-3 w-3" />Possible duplicate</span>}
       </div>

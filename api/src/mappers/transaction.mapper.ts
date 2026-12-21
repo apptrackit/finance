@@ -1,8 +1,10 @@
+import { previousActual } from '../../../shared/recurring-undo'
 import { Transaction } from '../models/Transaction'
 import { TransactionResponseDto } from '../dtos/transaction.dto'
 
 export class TransactionMapper {
   static toResponseDto(transaction: Transaction): TransactionResponseDto {
+    const previous = transaction.status === 'pending' && transaction.occurrence_date ? previousActual(transaction) : null
     return {
       id: transaction.id,
       account_id: transaction.account_id,
@@ -15,6 +17,12 @@ export class TransactionMapper {
       exclude_from_estimate: transaction.exclude_from_estimate,
       is_recurring: transaction.is_recurring,
       schedule_id: transaction.schedule_id,
+      ...(transaction.status === 'pending' && transaction.occurrence_date && {
+        can_revert_actual: !!previous,
+        revert_preview: previous ? {
+          amount: previous.amount, date: previous.date, review_source: previous.review_source,
+        } : undefined,
+      }),
       occurrence_date: transaction.occurrence_date,
       estimated_amount: transaction.estimated_amount,
       status: transaction.status || 'posted',

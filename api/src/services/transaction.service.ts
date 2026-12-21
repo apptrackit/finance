@@ -1,3 +1,4 @@
+import { previousActual, rememberActual } from '../../../shared/recurring-undo'
 import { AppError } from '../errors/codes'
 import { Transaction, TransactionStatus } from '../models/Transaction'
 import { InvestmentTransaction } from '../models/InvestmentTransaction'
@@ -187,6 +188,11 @@ export class TransactionService {
       status: newStatus,
       confirmed_at: newStatus === 'posted' ? (oldTx.confirmed_at ?? now) : null,
       cancelled_at: null, updated_at: now,
+    }
+    if (oldTx.status === 'pending' && oldTx.occurrence_date && (next.amount !== oldTx.amount || next.date !== oldTx.date)) {
+      next.recurring_undo = rememberActual(oldTx)
+      next.review_source = 'manual'
+      next.updated_at = Math.max(now, (oldTx.updated_at ?? 0) + 1)
     }
     await this.transactionRepo.cashLedger.commit({ before: [oldTx], after: [next], accounts: [oldAccount, targetAccount], now, clientDate: today })
     return { ...(await this.transactionRepo.findById(id))!, auditRecorded: true }
@@ -393,6 +399,25 @@ export class TransactionService {
 
   async getUpcomingTransactions(): Promise<Transaction[]> {
     return await this.transactionRepo.findUpcoming()
+  }
+
+  async revertActual(id: string, version: number, today?: string): Promise<Transaction> {
+    const tx = await this.transactionRepo.findById(id)
+    if (!tx) throw AppError.notFound('TRANSACTION_NOT_FOUND', 'Payment not found')
+    if (tx.status !== 'pending' || tx.pending_kind !== 'upcoming' || !tx.schedule_id || !tx.occurrence_date
+      || tx.split_id || tx.linked_transaction_id || tx.updated_at !== version) {
+      throw new AppError('HISTORY_CHANGED', 'Payment changed. Refresh before reverting.', 409)
+    }
+    const previous = previousActual(tx)
+    if (!previous || Math.sign(previous.amount) !== Math.sign(tx.amount)) throw AppError.validation('No previous actual to restore.')
+    const account = await this.accountRepo.findById(tx.account_id)
+    if (!account || account.type === 'investment') throw AppError.validation('Expected a cash account.')
+    if (account.is_locked) throw new AppError('ACCOUNT_LOCKED', 'Unlock the account before reverting.', 409)
+    this.assertAccountUnlocked(account)
+    const now = Math.max(Date.now(), version + 1)
+    const next = { ...tx, ...previous, updated_at: now }
+    await this.transactionRepo.cashLedger.commit({ before: [tx], after: [next], accounts: [account], now, clientDate: today })
+    return next
   }
 
   async confirmTransaction(id: string, today?: string, actual?: {amount:number, expected_updated_at:number}): Promise<TransactionMutationResult> {

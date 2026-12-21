@@ -130,3 +130,76 @@ it('opts an automatic schedule into review once without changing an already queu
   expect((await f.balances())[0].balance).toBe(1000)
   expect((await f.request(path, 'PUT', { account_id: 'savings' })).ok).toBe(false)
 })
+
+it('reconciles one due occurrence through MCP and only posts it once in the app', async () => {
+  await create(rule)
+  const [future] = await payments()
+  await expect(f.tool('prepare_mcp_review_draft_corrections', {
+    operations: [{ draft_id: future.id, action: 'set_actual', changes: { amount: 105 } }],
+  })).rejects.toThrow('draft_unavailable')
+  await f.db.prepare("UPDATE transactions SET date='2025-01-01', occurrence_date='2025-01-01' WHERE id=?").bind(future.id).run()
+  const [first] = await payments()
+  const date = '2025-01-02'
+  const list = () => f.tool<{drafts: object[]}>('list_mcp_review_drafts', { include_recurring: true })
+  expect(await f.tool('list_mcp_review_drafts', {})).toMatchObject({ drafts: [] })
+  expect((await list()).drafts).toMatchObject([{ id: first.id, estimated_amount: -100, occurrence_date: first.date }])
+  const prepare = (changes: object, action = 'set_actual') =>
+    f.tool<{proposal_id: string}>('prepare_mcp_review_draft_corrections', { operations: [{ draft_id: first.id, action, changes }] })
+  const apply = (proposal_id: string) => f.tool('apply_mcp_review_draft_corrections', { proposal_id })
+  await expect(prepare({ amount: 105 }, 'edit')).rejects.toThrow('draft_unavailable')
+  await expect(prepare({ amount: 105, account_id: 'cash' })).rejects.toThrow('only amount')
+  await expect(prepare({ amount: 105, date: '2099-01-01' })).rejects.toThrow('non-future')
+  const stale = await prepare({ amount: 109 })
+  const preview = await prepare({ amount: 105, date })
+  expect((await payments())[0].amount).toBe(-100)
+  await f.db.prepare("UPDATE accounts SET is_locked=1 WHERE id='cash'").run()
+  await expect(apply(preview.proposal_id)).rejects.toThrow('stale_draft')
+  await f.db.prepare("UPDATE accounts SET is_locked=0 WHERE id='cash'").run()
+  await apply(preview.proposal_id)
+  expect(await apply(preview.proposal_id)).toMatchObject({ idempotent_replay: true })
+  await expect(apply(stale.proposal_id)).rejects.toThrow('stale_draft')
+  expect(await payments()).toMatchObject([{ id: first.id, date, amount: -105, estimated_amount: -100,
+    occurrence_date: first.date, status: 'pending', pending_kind: 'upcoming', review_source: 'chatgpt_mcp' }])
+  expect((await f.balances())[0].balance).toBe(1000)
+  expect(await f.tool('get_recurring_forecast', { start_date: date, end_date: date, currency: 'HUF' }))
+    .toMatchObject({ occurrences: [{ estimated: false, pending: true, native_amount: -105 }], summary: { recurring_expenses: 105, pending_one_time_count: 0 } })
+  const post = (expected_updated_at: number) => f.request('/transactions/'+first.id+'/confirm-amount','POST',{amount:-105,expected_updated_at},date)
+  expect((await post(first.updated_at)).status).toBe(409)
+  const [edited] = await payments()
+  expect((await post(edited.updated_at)).ok).toBe(true)
+  expect((await post(edited.updated_at)).ok).toBe(true)
+  expect((await f.balances())[0].balance).toBe(895)
+  expect((await list()).drafts).toHaveLength(0)
+  await expect(prepare({ amount: 107 })).rejects.toThrow('draft_unavailable')
+})
+
+it('reverts saved manual and MCP actuals in order, preserving the original occurrence and balance', async () => {
+  await create(rule)
+  const [tx] = await payments()
+  await f.db.prepare("UPDATE transactions SET date='2025-01-01', occurrence_date='2025-01-01' WHERE id=?").bind(tx.id).run()
+  const path = '/transactions/' + tx.id
+  const revert = (expected_updated_at: number) => f.request(path + '/revert-actual', 'POST', { expected_updated_at })
+  const proposal = await f.tool<{proposal_id: string}>('prepare_mcp_review_draft_corrections', {
+    operations: [{ draft_id: tx.id, action: 'set_actual', changes: { amount: 105, date: '2025-01-02' } }],
+  })
+  await f.tool('apply_mcp_review_draft_corrections', { proposal_id: proposal.proposal_id })
+  expect((await f.request(path, 'PUT', { amount: -110, date: '2025-01-03' })).ok).toBe(true)
+  const [manual] = await payments()
+  expect(manual).toMatchObject({ amount: -110, review_source: 'manual' })
+  const pending = await (await f.request('/transactions/upcoming')).json() as { revert_preview: unknown }[]
+  expect(pending[0].revert_preview).toEqual({ amount: -105, date: '2025-01-02', review_source: 'chatgpt_mcp' })
+  expect(pending[0]).not.toHaveProperty('recurring_undo')
+  await f.db.prepare("UPDATE accounts SET is_locked=1 WHERE id='cash'").run()
+  expect((await revert(manual.updated_at)).status).toBe(409)
+  await f.db.prepare("UPDATE accounts SET is_locked=0 WHERE id='cash'").run()
+  const mcp = await (await revert(manual.updated_at)).json() as { updated_at: number }
+  expect(mcp).toMatchObject({ amount: -105, date: '2025-01-02', review_source: 'chatgpt_mcp', can_revert_actual: true })
+  expect(mcp).toMatchObject({ revert_preview: { amount: -100, date: '2025-01-01', review_source: 'manual' } })
+  expect((await revert(manual.updated_at)).status).toBe(409)
+  const original = await (await revert(mcp.updated_at)).json() as { updated_at: number }
+  expect(original).toMatchObject({ amount: -100, date: '2025-01-01', occurrence_date: '2025-01-01',
+    status: 'pending', review_source: 'manual', can_revert_actual: false })
+  expect((await revert(original.updated_at)).ok).toBe(false)
+  expect((await f.balances())[0].balance).toBe(1000)
+  expect(await payments()).toHaveLength(1)
+})

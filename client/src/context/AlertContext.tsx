@@ -40,6 +40,7 @@ type AlertType = 'info' | 'success' | 'warning' | 'error' | 'confirm'
 interface AlertOptions {
   title?: string
   message: string
+  preview?: ReactNode
   type?: AlertType
   confirmText?: string
   cancelText?: string
@@ -198,21 +199,22 @@ export function AlertProvider({ children }: { children: ReactNode }) {
                       }
                     }
                   }}
-                  className={`rounded-lg border shadow-lg p-4 ${getAlertStyles(
+                  className={`rounded-lg border shadow-lg p-4 ${alert.preview ? 'border-border bg-card' : getAlertStyles(
                     alert.type || 'info'
                   )} backdrop-blur-sm`}
                 >
                   <div className="flex items-start gap-3">
-                    <div className="flex-shrink-0 mt-0.5">
+                    {!alert.preview && <div className="flex-shrink-0 mt-0.5">
                       {getAlertIcon(alert.type || 'info')}
-                    </div>
+                    </div>}
                     <div className="flex-1 min-w-0">
                       {alert.title && (
-                        <h3 className="text-sm font-semibold text-foreground mb-1">
+                        <h3 className={alert.preview ? 'text-base font-semibold text-foreground' : 'text-sm font-semibold text-foreground mb-1'}>
                           {alert.title}
                         </h3>
                       )}
-                      <p className="text-sm text-foreground/90">{alert.message}</p>
+                      {alert.preview}
+                      <p className={alert.preview ? 'mt-3 text-xs text-muted-foreground' : 'text-sm text-foreground/90'}>{alert.message}</p>
 
                       {/* Action buttons for confirm type */}
                       {alert.type === 'confirm' && (

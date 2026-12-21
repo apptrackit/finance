@@ -17,8 +17,9 @@ vi.mock('../../context/PrivacyContext', () => ({
   usePrivacy: () => ({ privacyMode: privacy.mode, shouldHideInvestment: () => privacy.mode === 'hidden' }),
 }))
 
+const confirmAction = vi.hoisted(() => vi.fn<(options: { preview?: import('react').ReactNode }) => Promise<boolean>>().mockResolvedValue(true))
 vi.mock('../../context/AlertContext', () => ({
-  useAlert: () => ({ confirm: vi.fn(async () => true), showAlert: vi.fn() }),
+  useAlert: () => ({ confirm: confirmAction, showAlert: vi.fn() }),
 }))
 
 describe('TransactionList transfer reviews', () => {
@@ -364,6 +365,65 @@ describe('dashboard transaction presentation', () => {
     expect(screen.queryByRole('button', { name: 'Decline transfer review draft' })).not.toBeInTheDocument()
   })
 
+  it('reverts an unsaved amount locally before reverting a saved MCP edit', async () => {
+    const user = userEvent.setup()
+    vi.mocked(apiFetch).mockClear()
+    renderTransfers({ transactions: [], upcomingTransactions: [{
+      id: 'bill', account_id: 'source', amount: -515, estimated_amount: -500, updated_at: 18,
+      date: '2020-01-02', occurrence_date: '2020-01-01', description: 'Studio', pending_kind: 'upcoming',
+      review_source: 'chatgpt_mcp', status: 'pending', can_revert_actual: true,
+      revert_preview: { amount: -500, date: '2020-01-01', review_source: 'manual' },
+    }] })
+    const actual = screen.getByLabelText('Actual amount for Studio')
+    await user.clear(actual)
+    await user.type(actual, '530')
+    confirmAction.mockResolvedValueOnce(false)
+    await user.click(screen.getByRole('button', { name: 'Revert' }))
+    const inline = render(<>{confirmAction.mock.lastCall?.[0].preview}</>)
+    expect(inline.container).toHaveTextContent('Current530 HUFRevert to515 HUF')
+    expect(inline.container).toHaveTextContent('RestoringMCP edit')
+    expect(actual).toHaveValue('530')
+    inline.unmount()
+    await user.click(screen.getByRole('button', { name: 'Revert' }))
+    expect(actual).toHaveValue('515')
+    expect(screen.getByText('Edited via MCP')).toBeInTheDocument()
+    expect(apiFetch).not.toHaveBeenCalledWith('/api/transactions/bill/revert-actual', expect.anything())
+    confirmAction.mockResolvedValueOnce(false)
+    await user.click(screen.getByRole('button', { name: 'Revert' }))
+    const saved = render(<>{confirmAction.mock.lastCall?.[0].preview}</>)
+    expect(saved.container).toHaveTextContent('Current515 HUFRevert to500 HUF')
+    expect(saved.container).toHaveTextContent('RestoringOriginal estimateDateJan 2, 2020→Jan 1, 2020')
+    saved.unmount()
+    expect(apiFetch).not.toHaveBeenCalledWith('/api/transactions/bill/revert-actual', expect.anything())
+    await user.click(screen.getByRole('button', { name: 'Revert' }))
+    expect(apiFetch).toHaveBeenCalledWith('/api/transactions/bill/revert-actual', expect.objectContaining({
+      method: 'POST', body: JSON.stringify({ expected_updated_at: 18 }),
+    }))
+  })
+
+  it('keeps the inline actual when opening and cancelling a recurring edit', async () => {
+    const user = userEvent.setup()
+    renderTransfers({ transactions: [], upcomingTransactions: [{
+      id: 'bill', account_id: 'source', amount: -515, estimated_amount: -500, updated_at: 18,
+      date: '2020-01-02', occurrence_date: '2020-01-01', description: 'Studio', pending_kind: 'upcoming',
+      review_source: 'chatgpt_mcp', status: 'pending',
+    }] })
+    expect(screen.getByText('Recurring')).toBeInTheDocument()
+    expect(screen.getByText('Edited via MCP')).toBeInTheDocument()
+    expect(screen.getByText('Estimate 500 HUF')).toBeInTheDocument()
+    expect(screen.getByText(/Scheduled Jan 1, 2020/)).toBeInTheDocument()
+    const actual = screen.getByLabelText('Actual amount for Studio')
+    expect(actual).toHaveValue('515')
+    await user.clear(actual)
+    await user.type(actual, '520,5')
+    await user.click(screen.getByRole('button', { name: 'Edit upcoming transaction' }))
+    const field = screen.getByLabelText('Amount')
+    expect(field).toHaveValue('520.5')
+    await user.clear(field)
+    await user.keyboard('{Escape}')
+    expect(actual).toHaveValue('520.5')
+  })
+
   it('previews the actual amount and retains the draft on a failed recurring confirmation', async () => {
     const user = userEvent.setup()
     vi.mocked(apiFetch).mockReset().mockRejectedValue(new Error('Please retry'))
@@ -372,6 +432,8 @@ describe('dashboard transaction presentation', () => {
       date: '2020-01-01', occurrence_date: '2020-01-01', description: 'Studio', pending_kind: 'upcoming',
     }] })
     const actual = screen.getByLabelText('Actual amount for Studio')
+    expect(screen.queryByText('Edited via MCP')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Revert' })).not.toBeInTheDocument()
     expect(actual).toHaveValue('500')
     await user.clear(actual)
     expect(screen.getByRole('button', { name: 'Confirm recurring payment' })).toBeDisabled()

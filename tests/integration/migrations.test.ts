@@ -133,7 +133,7 @@ it('upgrades the preceding schema without changing existing MCP review drafts', 
       'pending', 'mcp_review', 'chatgpt_mcp', '[]', 1, 1)`).run()
   const before = await f.db.prepare('SELECT * FROM transactions WHERE id = ?').bind('existing-review').first()
   await migrate(f.db)
-  expect(await f.db.prepare('SELECT * FROM transactions WHERE id = ?').bind('existing-review').first()).toEqual({ ...before, split_id: null, schedule_id: null, occurrence_date: null, estimated_amount: null })
+  expect(await f.db.prepare('SELECT * FROM transactions WHERE id = ?').bind('existing-review').first()).toEqual({ ...before, split_id: null, schedule_id: null, occurrence_date: null, estimated_amount: null, recurring_undo: null })
   const revision = await f.db.prepare('SELECT revision FROM financial_data_revision WHERE id = 1').first('revision')
   await f.db.prepare("UPDATE transactions SET description = 'Corrected review' WHERE id = 'existing-review'").run()
   expect(await f.db.prepare('SELECT revision FROM financial_data_revision WHERE id = 1').first('revision')).toBe(revision)
@@ -152,7 +152,7 @@ it('upgrades schema 013 with a linked transfer review intact', async () => {
   ])
   const before = (await f.db.prepare("SELECT * FROM transactions ORDER BY id").all()).results
   await migrate(f.db)
-  expect((await f.db.prepare("SELECT * FROM transactions ORDER BY id").all()).results).toEqual(before.map(row => ({ ...row, split_id: null, schedule_id: null, occurrence_date: null, estimated_amount: null })))
+  expect((await f.db.prepare("SELECT * FROM transactions ORDER BY id").all()).results).toEqual(before.map(row => ({ ...row, split_id: null, schedule_id: null, occurrence_date: null, estimated_amount: null, recurring_undo: null })))
   expect((await f.db.prepare("SELECT name FROM sqlite_master WHERE name IN ('mcp_transfer_correction_proposals', 'mcp_transfer_correction_runs') ORDER BY name").all()).results)
     .toEqual([{ name: 'mcp_transfer_correction_proposals' }, { name: 'mcp_transfer_correction_runs' }])
   expect(await f.db.prepare('PRAGMA foreign_key_check').all()).toMatchObject({ results: [] })

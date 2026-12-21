@@ -103,8 +103,9 @@ it.each(['main', 'epic'] as const)(
         )
         .all()
     ).results
-    expect(markers).toHaveLength(23)
+    expect(markers).toHaveLength(24)
     expect(markers).toContainEqual({ migration_name: '022-recurring-confirmation' })
+    expect(markers).toContainEqual({ migration_name: '023-recurring-revert' })
     expect(markers).toContainEqual({
       migration_name: '017-investment-transfer-links',
     })

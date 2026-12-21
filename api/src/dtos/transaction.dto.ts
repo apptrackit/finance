@@ -1,3 +1,4 @@
+import type { RecurringActual } from '../../../shared/recurring-undo'
 import { TransactionPendingKind, TransactionReviewSource, TransactionStatus } from '../models/Transaction'
 
 export interface CreateTransactionDto {
@@ -40,6 +41,8 @@ export interface TransactionResponseDto {
   linked_transaction_id?: string
   exclude_from_estimate?: boolean
   schedule_id?: string | null
+  can_revert_actual?: boolean
+  revert_preview?: RecurringActual
   occurrence_date?: string | null
   estimated_amount?: number | null
   is_recurring?: boolean

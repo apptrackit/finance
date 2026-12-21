@@ -1,3 +1,4 @@
+import type { RecurringActual } from '../../../shared/recurring-undo'
 import { readMarketQuotes, type ClientQuote } from '../lib/market-data'
 import type { TradeFacts } from '../../../shared/investment-trade'
 import { usesMarketPricing } from '../../../shared/holding'
@@ -38,6 +39,8 @@ export type Transaction = TradeFacts & {
   exclude_from_estimate?: boolean
   status?: 'posted' | 'pending' | 'cancelled'
   schedule_id?: string | null
+  can_revert_actual?: boolean
+  revert_preview?: RecurringActual
   occurrence_date?: string | null
   estimated_amount?: number | null
   pending_kind?: PendingKind | null
