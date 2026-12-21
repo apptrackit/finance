@@ -1,12 +1,37 @@
 # Changelog
 
-This file covers every published [GitHub release](https://github.com/31b4/finance/releases) through **v4.4**, newest first. Release dates are GitHub publication dates in UTC. Entries summarize the release notes, linked pull requests, and changes between tags.
+This file covers every published [GitHub release](https://github.com/31b4/finance/releases) through **v4.4.1**, newest first. Release dates are GitHub publication dates in UTC. Entries summarize the release notes, linked pull requests, and changes between tags.
 
 Intermediate package/UI version bumps are grouped under the next published GitHub release, rather than presented as separately published releases. The former README's **v1.6.3** notes are retained under v1.7, the release that included them.
 
 ## Unreleased
 
-- Reconcile due recurring payments via MCP and revert changes in Needs review. The dashboard editor opens with the amount typed inline. Apply `023-recurring-revert.sql` before updating the API and MCP Workers. [#240](https://github.com/31b4/finance/pull/240)
+## v4.4.1 — 2026-12-21
+
+[GitHub release](https://github.com/31b4/finance/releases/tag/v4.4.1) · [Compare v4.4…v4.4.1](https://github.com/31b4/finance/compare/v4.4...v4.4.1)
+
+### Highlights
+
+- Match a statement entry to a scheduled payment through MCP without creating a duplicate. You still decide when to post it.
+- Preview the amount and date before undoing an edit, all the way back to the original estimate.
+
+### Added
+
+- MCP clients can propose the actual amount and payment date for a due recurring payment. Approving the preview updates the pending projection. The balance changes only when you confirm in Finance Manager. [#240](https://github.com/31b4/finance/pull/240)
+- Needs review labels recurring payments and marks edits made via MCP. Revert shows the current and restored amounts side by side, with the source and dates below. You can undo unsaved typing and up to 20 saved changes, then return to the original estimate. [#240](https://github.com/31b4/finance/pull/240)
+
+### Changed
+
+- Documentation and contributor instructions now point to the transferred repository at `31b4/finance`. [#237](https://github.com/31b4/finance/pull/237)
+- Bumped the application version shown below Settings in the sidebar and returned by the API to **4.4.1**.
+
+### Fixed
+
+- Opening the dashboard editor now carries over the actual amount you typed inline. Cancelling leaves your draft intact. [#240](https://github.com/31b4/finance/pull/240)
+
+### Migration and upgrade notes
+
+- Apply `023-recurring-revert.sql` before updating the API and MCP Workers. It stores undo history for pending recurring payments. Older edits can revert directly to the original estimate and scheduled date. JSON exports now report schema `023-recurring-revert`. [#240](https://github.com/31b4/finance/pull/240)
 
 ## v4.4 — 2026-12-19
 

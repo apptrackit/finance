@@ -4,7 +4,7 @@ A self-hosted personal finance app for tracking accounts, transactions, investme
 
 [Changelog](CHANGELOG.md) · [GitHub releases](https://github.com/31b4/finance/releases) · [MCP guide](mcp/README.md) · [Contributor and agent guide](AGENTS.md)
 
-The latest published release is [v4.4](https://github.com/31b4/finance/releases/tag/v4.4). This README describes the current source tree; see the [v4.4 changelog](CHANGELOG.md#v44--2026-12-19) for release details.
+The latest published release is [v4.4.1](https://github.com/31b4/finance/releases/tag/v4.4.1). This README describes the current source tree; see the [v4.4.1 changelog](CHANGELOG.md#v441--2026-12-21) for release details.
 
 ## Contents
 
