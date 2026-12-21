@@ -33,6 +33,14 @@ Use this workflow for feature, bug, documentation, and task changes. A request t
 
 If GitHub access is unavailable, complete the local work that is possible and state which issue, push, or PR step could not be completed. Do not guess an issue number.
 
+### Application version per PR
+
+- For every ordinary PR into `main` (including docs, maintenance and final epic integration), increment the patch exactly once from freshly fetched `origin/main`. For example, `X.Y.9` becomes `X.Y.10`. Update the root `package.json` version and both root `package-lock.json` versions (top level and `packages[""].version`). Leave workspace versions alone. Additional commits in the same PR need no extra bump.
+- PRs targeting `epic/**` keep the target version unchanged. Only the final PR to `main` increments it.
+- Before opening a PR and again when asked to merge, fetch the base and check the version against it. If another PR took the same number, integrate the latest base, recalculate the next patch, commit and push the correction, and wait for fresh CI. Never merge without the user's request.
+- Run `node --test scripts/check-version.test.mjs` and `node scripts/check-version.mjs origin/main main "$(git branch --show-current)"` from the root (substitute the actual base for epic PRs). CI compares the proposed merge with the PR base on every PR update.
+- Only an explicit user request for a specific milestone authorizes a major or minor bump. Follow the release guide for a dedicated release PR with patch zero. Ordinary patches do not create tags or GitHub releases.
+
 ### Releases
 
 To prepare or publish a release, read and follow `.github/RELEASE_GUIDE.md`. It covers the changelog audit since the previous tag, the version bump, the release PR, and drafting and publishing the GitHub release. Do not merge the release PR or publish the release without the user's explicit approval.
@@ -98,7 +106,7 @@ npm test -w api -- src/tests/upcoming-transactions.test.ts
 
 - Root `npm run build` builds only the client. Plain `tsc --noEmit` against the client's root tsconfig does not check its referenced projects; use the build above or `(cd client && npx tsc -b)`.
 - API unit tests live in `api/src/tests/`; client tests are colocated and in `client/src/test/` (Vitest, jsdom, Testing Library); MCP tests are colocated in `mcp/src/`. Cross-workspace tests live in `tests/integration/` and run compiled Workers against disposable shared D1 with signed test JWTs. Keep their runtime flags/dates aligned with the tracked Wrangler examples. See `tests/README.md` for test boundaries and fixtures.
-- `.github/workflows/ci.yml` runs workflow validation, all workspace suites, a second client suite on Node 26, deployment tests, API/MCP types, client build/lint, and integration tests. `CI passed` fails if any prerequisite fails, is cancelled, or is skipped. Unit/report artifacts do not require production credentials. The active main-branch ruleset in `.github/rulesets/main-ci.json` requires `CI passed` from GitHub Actions with no bypass actors, including administrators, and strict up-to-date checks. Wait for the complete aggregate result before merging; include new required CI jobs in its `needs` list. GitHub stores rulesets separately, so editing the policy file alone does not update live enforcement.
+- `.github/workflows/ci.yml` runs version and workflow validation, all workspace suites, a second client suite on Node 26, deployment tests, API/MCP types, client build/lint, and integration tests. `CI passed` fails if any prerequisite fails, is cancelled, or is skipped. Unit/report artifacts do not require production credentials. The active main-branch ruleset in `.github/rulesets/main-ci.json` requires `CI passed` from GitHub Actions with no bypass actors, including administrators, and strict up-to-date checks. Wait for the complete aggregate result before merging; include new required CI jobs in its `needs` list. GitHub stores rulesets separately, so editing the policy file alone does not update live enforcement.
 - Client lint has a clean baseline under its enabled rules; several legacy typing/React rules remain disabled in `client/eslint.config.js`. Do not introduce additional rule exclusions to pass CI. Generated `dist/` and `dev-dist/` are ignored.
 - For financial behavior changes, test balance deltas, posted/pending/cancelled transitions, locks on affected accounts, linked transfers, repeated confirmation, currency conversion, and MCP projection isolation as applicable. Use existing regression suites as starting points.
 - For UI changes, check desktop/mobile layouts, privacy modes, themes, empty/loading/error states, and failed saves. For SQL changes, also validate against a disposable local database; unit mocks are insufficient.
