@@ -876,7 +876,7 @@ export class FinanceService {
     return {
       as_of: new Date().toISOString(), filters: { start_date: startDate || null, end_date: endDate || null, account_ids: accountIds || [], category_ids: categoryIds || [], statuses, type: type || null, text: text || null, include_transfers: includeTransfers, split_id: splitId || null },
       sort: { by: sortBy, order: sortOrder },
-      transactions: results.slice(0, limit).map(row => ({
+      transactions: results.slice(0, limit).map(({ recurring_undo: _undo, ...row }) => ({
         ...row,
         pending_kind: row.status === 'pending' ? row.pending_kind || 'upcoming' : null,
         requires_manual_review: row.status === 'pending' && (row.pending_kind === 'mcp_review' || !!row.occurrence_date),

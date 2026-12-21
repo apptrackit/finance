@@ -14,7 +14,7 @@ import { AccountFilterSelect } from '../common/AccountFilterSelect'
 import { Select } from '../common/select'
 import { Card, CardContent, CardHeader, CardTitle } from '../common/card'
 import { Modal } from '../common/modal'
-import { CalendarDays, List, Plus, X, ArrowDownLeft, ArrowUpRight, Receipt, Pencil, Trash2, Check, ArrowRightLeft, ChevronDown, MoreHorizontal, SlidersHorizontal, Split, Search, Clock, AlertCircle, Loader2, ClipboardList } from 'lucide-react'
+import { CalendarDays, List, Plus, X, ArrowDownLeft, ArrowUpRight, Receipt, Pencil, Trash2, Check, ArrowRightLeft, ChevronDown, MoreHorizontal, SlidersHorizontal, Split, Search, Clock, AlertCircle, Loader2, Undo2, ClipboardList } from 'lucide-react'
 import { format, startOfMonth, endOfMonth, differenceInCalendarDays, parseISO } from 'date-fns'
 import { API_BASE_URL, apiFetch } from '../../config'
 import { usePrivacy } from '../../context/PrivacyContext'
@@ -1017,6 +1017,32 @@ export function TransactionList({
     return amount && amount > 0 ? Math.sign(tx.amount) * amount : null
   }
 
+  const hasInlineChange = (tx: Transaction) => draftOf(tx) !== formatAmount(Math.abs(tx.amount))
+  const revertActual = async (tx: Transaction) => {
+    if (pendingActionId) return
+    if (hasInlineChange(tx)) {
+      setActualDrafts(prev => {
+        const next = { ...prev }
+        delete next[draftKey(tx)]
+        return next
+      })
+      return
+    }
+    setPendingActionId(tx.id)
+    try {
+      await apiFetch(`${API_BASE_URL}/transactions/${tx.id}/revert-actual`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ expected_updated_at: tx.updated_at }),
+      })
+      onTransactionAdded()
+    } catch (error) {
+      showAlert({ type: 'error', message: error instanceof Error ? error.message : 'Could not revert the payment.' })
+    } finally {
+      setPendingActionId(null)
+    }
+  }
+
   const handleConfirmUpcoming = async (tx: Transaction) => {
     if (pendingActionId) return
 
@@ -1425,7 +1451,8 @@ export function TransactionList({
     const dateLabel = format(parseISO(tx.date), 'MMM d, yyyy')
     const statusLabel = ready ? daysLate > 0 ? `${daysLate} day${daysLate === 1 ? '' : 's'} late` : 'Due today' : `Expected ${dateLabel}`
     const recurring = !!tx.occurrence_date
-    const editedByMcp = recurring && tx.review_source === 'chatgpt_mcp'
+    const inlineChanged = recurring && hasInlineChange(tx)
+    const editedByMcp = recurring && !inlineChanged && tx.review_source === 'chatgpt_mcp'
     const editable = recurring && ready && !locked && privacyMode !== 'hidden'
     const actionName = recurring ? 'recurring payment' : linked ? 'transfer review draft' : group ? isReview ? 'split review draft' : 'split' : isReview ? 'MCP draft' : 'transaction'
     const busy = pendingActionId === tx.id
@@ -1450,9 +1477,16 @@ export function TransactionList({
         </div>
         {recurring && <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground">
           <span className="rounded-md bg-primary/10 px-1.5 py-0.5 font-semibold text-primary">Recurring</span>
-          {editedByMcp && <span className="rounded-md bg-violet-200/70 px-1.5 py-0.5 font-semibold text-violet-800 dark:bg-violet-400/20 dark:text-violet-200">Edited by ChatGPT</span>}
+          {editedByMcp && <span className="rounded-md bg-violet-200/70 px-1.5 py-0.5 font-semibold text-violet-800 dark:bg-violet-400/20 dark:text-violet-200">Edited via MCP</span>}
           {ready && <span>Estimate {nativeAmount(tx.estimated_amount ?? tx.amount, tx.account_id, false)}</span>}
           {tx.occurrence_date && tx.date !== tx.occurrence_date && <span>· Scheduled {format(parseISO(tx.occurrence_date), 'MMM d, yyyy')}</span>}
+          {!locked && privacyMode !== 'hidden' && (inlineChanged || tx.can_revert_actual) && (
+            <button type="button" className="inline-flex min-h-7 items-center gap-1 rounded-md px-1.5 font-medium text-primary hover:bg-primary/10 disabled:opacity-50"
+              disabled={pendingActionId !== null} onClick={() => revertActual(tx)}
+              title={inlineChanged ? 'Restore the saved amount' : 'Restore the previous amount and date'}>
+              <Undo2 className="h-3.5 w-3.5" />Revert
+            </button>
+          )}
           {ready && privacyMode === 'hidden' && <span>Show amounts to confirm</span>}
         </div>}
         {isReview && !ready && <p className="mt-1 text-xs text-muted-foreground">Confirm on {dateLabel}</p>}

@@ -6,6 +6,8 @@ Intermediate package/UI version bumps are grouped under the next published GitHu
 
 ## Unreleased
 
+- Reconcile due recurring payments via MCP and revert changes in Needs review. The dashboard editor opens with the amount typed inline. Apply `023-recurring-revert.sql` before updating the API and MCP Workers. [#240](https://github.com/31b4/finance/pull/240)
+
 ## v4.4 — 2026-12-19
 
 [GitHub release](https://github.com/31b4/finance/releases/tag/v4.4) · [Compare v4.3…v4.4](https://github.com/31b4/finance/compare/v4.3...v4.4)

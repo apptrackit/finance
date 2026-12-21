@@ -172,3 +172,30 @@ it('reconciles one due occurrence through MCP and only posts it once in the app'
   expect((await list()).drafts).toHaveLength(0)
   await expect(prepare({ amount: 107 })).rejects.toThrow('draft_unavailable')
 })
+
+it('reverts saved manual and MCP actuals in order, preserving the original occurrence and balance', async () => {
+  await create(rule)
+  const [tx] = await payments()
+  await f.db.prepare("UPDATE transactions SET date='2025-01-01', occurrence_date='2025-01-01' WHERE id=?").bind(tx.id).run()
+  const path = '/transactions/' + tx.id
+  const revert = (expected_updated_at: number) => f.request(path + '/revert-actual', 'POST', { expected_updated_at })
+  const proposal = await f.tool<{proposal_id: string}>('prepare_mcp_review_draft_corrections', {
+    operations: [{ draft_id: tx.id, action: 'set_actual', changes: { amount: 105, date: '2025-01-02' } }],
+  })
+  await f.tool('apply_mcp_review_draft_corrections', { proposal_id: proposal.proposal_id })
+  expect((await f.request(path, 'PUT', { amount: -110, date: '2025-01-03' })).ok).toBe(true)
+  const [manual] = await payments()
+  expect(manual).toMatchObject({ amount: -110, review_source: 'manual' })
+  await f.db.prepare("UPDATE accounts SET is_locked=1 WHERE id='cash'").run()
+  expect((await revert(manual.updated_at)).status).toBe(409)
+  await f.db.prepare("UPDATE accounts SET is_locked=0 WHERE id='cash'").run()
+  const mcp = await (await revert(manual.updated_at)).json() as { updated_at: number }
+  expect(mcp).toMatchObject({ amount: -105, date: '2025-01-02', review_source: 'chatgpt_mcp', can_revert_actual: true })
+  expect((await revert(manual.updated_at)).status).toBe(409)
+  const original = await (await revert(mcp.updated_at)).json() as { updated_at: number }
+  expect(original).toMatchObject({ amount: -100, date: '2025-01-01', occurrence_date: '2025-01-01',
+    status: 'pending', review_source: 'manual', can_revert_actual: false })
+  expect((await revert(original.updated_at)).ok).toBe(false)
+  expect((await f.balances())[0].balance).toBe(1000)
+  expect(await payments()).toHaveLength(1)
+})

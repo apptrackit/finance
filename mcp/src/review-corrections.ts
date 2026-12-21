@@ -1,3 +1,4 @@
+import { rememberActual } from '../../shared/recurring-undo'
 import type { AccountRow, CategoryRow, Env, TransactionRow } from './types'
 import { assertDate, clampLimit } from './validation'
 import { sha256 } from './financial-outlook'
@@ -5,6 +6,7 @@ import { transferReviewView } from './transfer-review-corrections'
 import { SplitDraftService } from './split-drafts'
 
 type DraftRow = TransactionRow & {
+  recurring_undo: string | null
   schedule_id: string | null
   occurrence_date: string | null
   estimated_amount: number | null
@@ -259,11 +261,13 @@ export class ReviewCorrectionService {
     }
     if (proposal.consumed_at !== null) throw new Error('[proposal_already_consumed] Proposal was already consumed')
     if (Date.now() >= proposal.expires_at) throw new Error('[proposal_expired] Prepare a fresh preview and confirm again')
+    const recurringRows = new Map<string, DraftRow>()
     for (const item of items) {
       const row = await this.target(item.before.id)
       if (item.action === 'set_actual') {
         if (!row || row.account_locked || JSON.stringify(view(row)) !== JSON.stringify(item.before)
           || JSON.stringify(snapshot(row)) !== JSON.stringify(item.snapshot)) throw new Error(STALE)
+        recurringRows.set(row.id, row)
         continue
       }
       if (!row || JSON.stringify(snapshot(row)) !== JSON.stringify(item.snapshot)
@@ -287,7 +291,7 @@ export class ReviewCorrectionService {
       const after = item.after
       const recurring = item.action === 'set_actual'
       const target = recurring
-        ? `${RECURRING} AND t.schedule_id = ? AND t.occurrence_date = ? AND t.estimated_amount = ? AND t.review_source = ?`
+        ? `${RECURRING} AND t.schedule_id = ? AND t.occurrence_date = ? AND t.estimated_amount = ? AND t.review_source = ? AND t.recurring_undo IS ?`
         : ACTIVE
       const guard = `${target} AND t.id = ? AND t.amount = ? AND t.account_id = ? AND t.category_id IS ?
         AND t.description IS ? AND t.date = ? AND COALESCE(t.exclude_from_estimate, 0) = ?
@@ -297,7 +301,7 @@ export class ReviewCorrectionService {
           AND COALESCE(na.is_locked, 0) = 0 AND na.type != 'investment')
         AND (? IS NULL OR EXISTS (SELECT 1 FROM categories nc WHERE nc.id = ? AND nc.name = ? AND nc.type = ?))`
       const guardValues = [
-        ...(recurring ? [today(), item.before.schedule_id!, item.before.occurrence_date!, item.before.estimated_amount!, item.before.review_source] : []),
+        ...(recurring ? [today(), item.before.schedule_id!, item.before.occurrence_date!, item.before.estimated_amount!, item.before.review_source, recurringRows.get(after.id)?.recurring_undo ?? null] : []),
         item.before.id, s.amount, s.account_id, s.category_id, s.description, s.date,
         s.exclude_from_estimate, s.review_flags, s.created_at, s.updated_at, s.review_batch_id,
         item.before.account_name, item.before.currency, item.before.category_name, after.account_id, after.account_name, after.currency,
@@ -310,8 +314,11 @@ export class ReviewCorrectionService {
           JSON.stringify({ origin: 'chatgpt_mcp', proposal_id: id, action: item.action }), now))
       const updatedAt = Math.max(now, (s.updated_at ?? 0) + 1)
       if (recurring) {
+        const row = recurringRows.get(after.id)!
+        const unchanged = row.review_source === 'chatgpt_mcp' && row.amount === after.signed_amount && row.date === after.date
+        const prior = unchanged ? row.recurring_undo : rememberActual(row)
         statements.push(this.env.DB.prepare(`UPDATE transactions SET amount = ?, date = ?, review_source = 'chatgpt_mcp',
-          updated_at = ? WHERE id = ?`).bind(after.signed_amount, after.date, updatedAt, after.id))
+          recurring_undo = ?, updated_at = ? WHERE id = ?`).bind(after.signed_amount, after.date, prior, updatedAt, after.id))
       } else if (item.action === 'edit') {
         statements.push(this.env.DB.prepare(`UPDATE transactions SET account_id = ?, category_id = ?, amount = ?, description = ?,
           date = ?, exclude_from_estimate = ?, updated_at = ? WHERE id = ?`)

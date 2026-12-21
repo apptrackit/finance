@@ -71,7 +71,7 @@ import { logger } from './utils/logger'
 // Validators
 import { UpdateNavigationSettingsSchema } from './validators/settings.validator'
 import { CreateAccountSchema, UpdateAccountSchema } from './validators/account.validator'
-import { ConfirmAmountSchema, CreateTransactionSchema, UpdateTransactionSchema } from './validators/transaction.validator'
+import { ConfirmAmountSchema, RevertActualSchema, CreateTransactionSchema, UpdateTransactionSchema } from './validators/transaction.validator'
 import { SaveSplitSchema, UpdateSplitSchema } from './validators/transaction-split.validator'
 import { CreateCategorySchema, UpdateCategorySchema } from './validators/category.validator'
 import { CreateTransferSchema } from './validators/transfer.validator'
@@ -241,6 +241,7 @@ app.put('/transactions/splits/:id', validateBody(UpdateSplitSchema), (c) => getC
 app.delete('/transactions/splits/:id', (c) => getControllers(c).transactionSplitController.delete(c))
 app.post('/transactions/splits/:id/confirm', (c) => getControllers(c).transactionSplitController.confirm(c))
 app.post('/transactions/splits/:id/decline', (c) => getControllers(c).transactionSplitController.decline(c))
+app.post('/transactions/:id/revert-actual', validateBody(RevertActualSchema), (c) => getControllers(c).transactionController.revertActual(c))
 app.post('/transactions/:id/confirm-amount', validateBody(ConfirmAmountSchema), (c) => getControllers(c).transactionController.confirm(c))
 app.post('/transactions/:id/confirm', (c) => getControllers(c).transactionController.confirm(c))
 app.post('/transactions/:id/decline', (c) => getControllers(c).transactionController.decline(c))

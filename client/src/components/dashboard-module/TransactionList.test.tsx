@@ -364,6 +364,27 @@ describe('dashboard transaction presentation', () => {
     expect(screen.queryByRole('button', { name: 'Decline transfer review draft' })).not.toBeInTheDocument()
   })
 
+  it('reverts an unsaved amount locally before reverting a saved MCP edit', async () => {
+    const user = userEvent.setup()
+    vi.mocked(apiFetch).mockClear()
+    renderTransfers({ transactions: [], upcomingTransactions: [{
+      id: 'bill', account_id: 'source', amount: -515, estimated_amount: -500, updated_at: 18,
+      date: '2020-01-02', occurrence_date: '2020-01-01', description: 'Studio', pending_kind: 'upcoming',
+      review_source: 'chatgpt_mcp', status: 'pending', can_revert_actual: true,
+    }] })
+    const actual = screen.getByLabelText('Actual amount for Studio')
+    await user.clear(actual)
+    await user.type(actual, '530')
+    await user.click(screen.getByRole('button', { name: 'Revert' }))
+    expect(actual).toHaveValue('515')
+    expect(screen.getByText('Edited via MCP')).toBeInTheDocument()
+    expect(apiFetch).not.toHaveBeenCalledWith('/api/transactions/bill/revert-actual', expect.anything())
+    await user.click(screen.getByRole('button', { name: 'Revert' }))
+    expect(apiFetch).toHaveBeenCalledWith('/api/transactions/bill/revert-actual', expect.objectContaining({
+      method: 'POST', body: JSON.stringify({ expected_updated_at: 18 }),
+    }))
+  })
+
   it('keeps the inline actual when opening and cancelling a recurring edit', async () => {
     const user = userEvent.setup()
     renderTransfers({ transactions: [], upcomingTransactions: [{
@@ -372,7 +393,7 @@ describe('dashboard transaction presentation', () => {
       review_source: 'chatgpt_mcp', status: 'pending',
     }] })
     expect(screen.getByText('Recurring')).toBeInTheDocument()
-    expect(screen.getByText('Edited by ChatGPT')).toBeInTheDocument()
+    expect(screen.getByText('Edited via MCP')).toBeInTheDocument()
     expect(screen.getByText('Estimate 500 HUF')).toBeInTheDocument()
     expect(screen.getByText(/Scheduled Jan 1, 2020/)).toBeInTheDocument()
     const actual = screen.getByLabelText('Actual amount for Studio')
@@ -395,7 +416,8 @@ describe('dashboard transaction presentation', () => {
       date: '2020-01-01', occurrence_date: '2020-01-01', description: 'Studio', pending_kind: 'upcoming',
     }] })
     const actual = screen.getByLabelText('Actual amount for Studio')
-    expect(screen.queryByText('Edited by ChatGPT')).not.toBeInTheDocument()
+    expect(screen.queryByText('Edited via MCP')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Revert' })).not.toBeInTheDocument()
     expect(actual).toHaveValue('500')
     await user.clear(actual)
     expect(screen.getByRole('button', { name: 'Confirm recurring payment' })).toBeDisabled()

@@ -40,6 +40,7 @@ export interface TransactionResponseDto {
   linked_transaction_id?: string
   exclude_from_estimate?: boolean
   schedule_id?: string | null
+  can_revert_actual?: boolean
   occurrence_date?: string | null
   estimated_amount?: number | null
   is_recurring?: boolean

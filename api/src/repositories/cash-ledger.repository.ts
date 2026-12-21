@@ -25,7 +25,7 @@ const columns = [
   'created_at',
   'updated_at',
   'split_id',
-  'schedule_id', 'occurrence_date', 'estimated_amount',
+  'schedule_id', 'occurrence_date', 'estimated_amount', 'recurring_undo',
 ] as const
 function values(t: Transaction, now: number): Value[] {
   return [
@@ -50,6 +50,7 @@ function values(t: Transaction, now: number): Value[] {
     t.schedule_id ?? null,
     t.occurrence_date ?? null,
     t.estimated_amount ?? null,
+    t.status === 'pending' ? t.recurring_undo ?? null : null,
   ]
 }
 type CashSplit = {

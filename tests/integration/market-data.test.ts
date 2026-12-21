@@ -42,7 +42,7 @@ it('upgrades 020 additively; cache writes/pruning change no financial rows or re
   for(const item of before) expect((await f.db.prepare(`SELECT rowid,* FROM ${item.table} ORDER BY rowid`).all()).results,item.table).toEqual(item.rows)
   const dump=await (await f.request('/export')).json()
   expect(isDataExport(dump)).toBe(true)
-  expect(dump).toMatchObject({schemaVersion:'022-recurring-confirmation',manifest:{excluded:{market_data_cache:expect.any(String)}}})
+  expect(dump).toMatchObject({schemaVersion:'023-recurring-revert',manifest:{excluded:{market_data_cache:expect.any(String)}}})
   expect(dump).not.toHaveProperty('data.market_data_cache')
   expect(await f.db.prepare('PRAGMA foreign_key_check').all()).toMatchObject({results:[]})
   expect(await f.db.prepare('PRAGMA quick_check').first('quick_check')).toBe('ok')

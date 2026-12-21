@@ -1,3 +1,4 @@
+import { previousActual } from '../../../shared/recurring-undo'
 import { Transaction } from '../models/Transaction'
 import { TransactionResponseDto } from '../dtos/transaction.dto'
 
@@ -15,6 +16,9 @@ export class TransactionMapper {
       exclude_from_estimate: transaction.exclude_from_estimate,
       is_recurring: transaction.is_recurring,
       schedule_id: transaction.schedule_id,
+      ...(transaction.status === 'pending' && transaction.occurrence_date && {
+        can_revert_actual: !!previousActual(transaction),
+      }),
       occurrence_date: transaction.occurrence_date,
       estimated_amount: transaction.estimated_amount,
       status: transaction.status || 'posted',

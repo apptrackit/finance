@@ -38,6 +38,7 @@ export type Transaction = TradeFacts & {
   exclude_from_estimate?: boolean
   status?: 'posted' | 'pending' | 'cancelled'
   schedule_id?: string | null
+  can_revert_actual?: boolean
   occurrence_date?: string | null
   estimated_amount?: number | null
   pending_kind?: PendingKind | null
