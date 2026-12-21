@@ -929,7 +929,7 @@ export function TransactionList({
       account_id: tx.account_id,
       to_account_id: '',
       category_id: tx.category_id || '',
-      amount: amountValue,
+      amount: tx.occurrence_date ? draftOf(tx) : amountValue,
       amount_to: '',
       description: tx.description || '',
       date: tx.date,
@@ -1425,12 +1425,14 @@ export function TransactionList({
     const dateLabel = format(parseISO(tx.date), 'MMM d, yyyy')
     const statusLabel = ready ? daysLate > 0 ? `${daysLate} day${daysLate === 1 ? '' : 's'} late` : 'Due today' : `Expected ${dateLabel}`
     const recurring = !!tx.occurrence_date
+    const editedByMcp = recurring && tx.review_source === 'chatgpt_mcp'
     const editable = recurring && ready && !locked && privacyMode !== 'hidden'
     const actionName = recurring ? 'recurring payment' : linked ? 'transfer review draft' : group ? isReview ? 'split review draft' : 'split' : isReview ? 'MCP draft' : 'transaction'
     const busy = pendingActionId === tx.id
     return <div key={tx.id} className={cn(
       'grid items-center gap-2 border-t border-border px-3 py-3 sm:flex sm:flex-wrap sm:gap-3 sm:px-4',
       isReview ? 'grid-cols-[minmax(6rem,1fr)_auto_auto] bg-violet-50/80 dark:bg-violet-400/8' : 'grid-cols-[minmax(0,1fr)_auto_auto]',
+      editedByMcp && 'bg-violet-50/80 dark:bg-violet-400/8',
       editable && 'max-sm:grid-cols-[minmax(0,1fr)_auto]',
       isReview && (detailsOpen ? 'max-sm:grid-cols-[minmax(0,1fr)_auto]' : 'max-[375px]:grid-cols-[minmax(0,1fr)_auto]'),
     )}>
@@ -1438,7 +1440,7 @@ export function TransactionList({
         {tx.linked_transaction_id ? <ArrowRightLeft className="h-4 w-4" /> : group ? <Split className="h-4 w-4" /> : getCategoryIcon(tx.category_id)}
       </div>
       <div className={cn('min-w-0 flex-1', editable && 'max-sm:col-span-full', isReview && !detailsOpen && 'max-[375px]:col-span-full')}>
-        <p className="flex items-center gap-2 text-sm font-medium"><button type="button" disabled={locked} aria-expanded={detailsOpen} aria-label={`More actions for ${tx.description || (group ? 'split' : getCategoryName(tx.category_id))}`} onClick={() => setPendingDetails(detailsOpen ? null : tx.id)} className="flex min-w-0 items-center gap-1 text-left"><span className="truncate">{tx.description || (linked ? 'Transfer' : group ? 'Split' : getCategoryName(tx.category_id))}</span><MoreHorizontal className="h-3 w-3 shrink-0 text-muted-foreground sm:hidden" /></button>{renderRecentBadge(tx)}</p>
+        <p className="flex items-center gap-2 text-sm font-medium"><button type="button" disabled={locked} aria-expanded={detailsOpen} aria-label={`More actions for ${tx.description || (group ? 'split' : getCategoryName(tx.category_id))}`} onClick={() => setPendingDetails(detailsOpen ? null : tx.id)} className="flex min-w-0 items-center gap-1 text-left"><span className="truncate">{tx.description || (linked ? 'Transfer' : group ? 'Split' : getCategoryName(tx.category_id))}</span><MoreHorizontal className="h-3 w-3 shrink-0 text-muted-foreground sm:hidden" /></button>{!editedByMcp && renderRecentBadge(tx)}</p>
         <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
           {isReview && <span className="shrink-0 whitespace-nowrap rounded-md bg-violet-200/70 px-1.5 py-0.5 font-semibold text-violet-800 dark:bg-violet-400/20 dark:text-violet-200">MCP draft</span>}
           <p className="truncate">
@@ -1446,7 +1448,13 @@ export function TransactionList({
             {linked ? `${getAccountName(outgoing.account_id)} → ${getAccountName(incoming!.account_id)}` : group ? `Split · ${group.length} lines · ${getAccountName(tx.account_id)}` : `${getCategoryName(tx.category_id)} · ${getAccountName(tx.account_id)}`} · {dateLabel}
           </p>
         </div>
-        {recurring && <p className="mt-1 text-xs text-muted-foreground">Recurring{ready ? <> · Estimate {nativeAmount(tx.estimated_amount ?? tx.amount, tx.account_id, false)}</> : ' estimate'}{ready && privacyMode === 'hidden' && ' · Show amounts to confirm'}</p>}
+        {recurring && <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground">
+          <span className="rounded-md bg-primary/10 px-1.5 py-0.5 font-semibold text-primary">Recurring</span>
+          {editedByMcp && <span className="rounded-md bg-violet-200/70 px-1.5 py-0.5 font-semibold text-violet-800 dark:bg-violet-400/20 dark:text-violet-200">Edited by ChatGPT</span>}
+          {ready && <span>Estimate {nativeAmount(tx.estimated_amount ?? tx.amount, tx.account_id, false)}</span>}
+          {tx.occurrence_date && tx.date !== tx.occurrence_date && <span>· Scheduled {format(parseISO(tx.occurrence_date), 'MMM d, yyyy')}</span>}
+          {ready && privacyMode === 'hidden' && <span>Show amounts to confirm</span>}
+        </div>}
         {isReview && !ready && <p className="mt-1 text-xs text-muted-foreground">Confirm on {dateLabel}</p>}
         {hasPossibleDuplicateFlag(tx.review_flags) && <span className="mt-1 inline-flex items-center gap-1 text-xs text-amber-700 dark:text-amber-300"><AlertCircle className="h-3 w-3" />Possible duplicate</span>}
       </div>

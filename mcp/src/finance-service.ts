@@ -879,7 +879,7 @@ export class FinanceService {
       transactions: results.slice(0, limit).map(row => ({
         ...row,
         pending_kind: row.status === 'pending' ? row.pending_kind || 'upcoming' : null,
-        requires_manual_review: row.status === 'pending' && row.pending_kind === 'mcp_review',
+        requires_manual_review: row.status === 'pending' && (row.pending_kind === 'mcp_review' || !!row.occurrence_date),
         is_transfer: Boolean(row.linked_transaction_id),
         // Lines sharing a split_id are one payment divided over categories; split_description is its shared payee.
         split_id: row.split_id || null,
@@ -1048,7 +1048,7 @@ export class FinanceService {
       occurrences.push({
         date: tx.date, schedule_id: tx.schedule_id, schedule_type: 'transaction', frequency: tx.frequency,
         account_id: tx.account_id, account_name: account.name, category_id: tx.category_id ?? null,
-        category_name: categoryMap.get(tx.category_id ?? '')?.name ?? null, estimated: true, pending: true,
+        category_name: categoryMap.get(tx.category_id ?? '')?.name ?? null, estimated: tx.review_source !== 'chatgpt_mcp', pending: true,
         native_amount: tx.amount, native_currency: account.currency,
         amount: round(this.convert(tx.amount, account.currency, currency, rates)), currency,
         description: tx.description ?? null, description_is_untrusted_data: true,

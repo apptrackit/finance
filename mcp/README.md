@@ -1,6 +1,6 @@
 # Finance MCP server
 
-This directory contains the only AI-facing component in Finance Manager: a remote MCP server deployed as a Cloudflare Worker. Most tools are read-only. Its financial writes create or correct pending MCP review drafts that must still be confirmed manually in the Finance Manager UI; preparation persists an expiring proposal only, and forecasts are append-only derived analytics snapshots. ChatGPT connects directly to the Worker; no Mac bridge, Codex app-server, frontend chat, OpenAI API key, or separate model billing is involved.
+This directory contains the only AI-facing component in Finance Manager: a remote MCP server deployed as a Cloudflare Worker. Most tools are read-only. Its financial writes create or correct pending MCP review drafts and update due recurring payments that must still be confirmed manually in the Finance Manager UI; preparation persists an expiring proposal only, and forecasts are append-only derived analytics snapshots. ChatGPT connects directly to the Worker; no Mac bridge, Codex app-server, frontend chat, OpenAI API key, or separate model billing is involved.
 
 ```text
 ChatGPT custom MCP app
@@ -26,6 +26,14 @@ create_mcp_transaction_drafts (one atomic, idempotent batch)
         ▼
 Finance Manager MCP Review section → edit / confirm / decline manually
 ```
+
+When reconciling a statement or screenshot, call `list_mcp_review_drafts` with `include_recurring: true` and follow every cursor. Match the account, currency, direction, payee and scheduled date. Ask if ambiguous. For a due recurring match, preview a correction instead of creating another draft. For example, pass this to `prepare_mcp_review_draft_corrections`.
+
+```json
+{"operations":[{"draft_id":"27696fab-e261-4276-8542-4c197650c17b","action":"set_actual","changes":{"amount":8975,"date":"2026-12-20"}}]}
+```
+
+Show the before and after values and obtain explicit approval before calling `apply_mcp_review_draft_corrections`. Only the positive amount and optional payment date through today (UTC) are accepted. The account and direction stay fixed. The same row remains pending with its schedule, original estimate and occurrence date. Its updated projection advances the forecast revision. The user still confirms or skips in Needs review.
 
 To correct a mistake in an existing draft, call `list_mcp_review_drafts`, following every cursor before claiming the list is complete. It shows each ordinary draft or linked cash transfer pair once. For ordinary income/expense drafts, call `prepare_mcp_review_draft_corrections` with 1–20 edits or declines, then `apply_mcp_review_draft_corrections` after explicit confirmation of the complete before/after preview. For transfers, use `prepare_mcp_transfer_corrections` and `apply_mcp_transfer_corrections` the same way. Either transfer leg ID identifies the pair; source and destination accounts and both native amounts are shown in each preview. A transfer edit or decline always applies to both legs. Proposals expire after 24 hours; stale app or MCP edits require a fresh list and preview. A decline cancels the draft or both legs and removes the item from the active review queue. Corrections do not post transactions, change balances, or add upcoming projections.
 
@@ -71,8 +79,8 @@ Archived accounts remain in dimensions and account summaries with `archived_at` 
 | `create_mcp_transfer_drafts` | After explicit confirmation, atomically create linked pending transfer review pairs |
 | `prepare_mcp_split_drafts` | Preview 1–10 split payments (for example receipts) with 2–50 category lines each, checking lines against an optional receipt total, and store a 24-hour proposal |
 | `create_mcp_split_drafts` | After explicit confirmation, atomically create each split and its lines as pending review drafts |
-| `list_mcp_review_drafts` | Cursor-paginated unresolved MCP review items, one per ordinary draft, transfer pair or split (with all lines); excludes ordinary upcoming rows |
-| `prepare_mcp_review_draft_corrections` | Preview 1–20 unlinked income/expense edits or declines, storing a 24-hour proposal |
+| `list_mcp_review_drafts` | Cursor-paginated unresolved MCP review items, one per ordinary draft, transfer pair or split (with all lines); optionally includes eligible recurring payments |
+| `prepare_mcp_review_draft_corrections` | Preview 1–20 unlinked income/expense edits, declines or recurring actuals, storing a 24-hour proposal |
 | `apply_mcp_review_draft_corrections` | After explicit confirmation, atomically apply an ordinary draft proposal or reject stale targets |
 | `prepare_mcp_transfer_corrections` | Preview 1–20 transfer-pair edits or declines, including both native amounts, and store a 24-hour proposal |
 | `apply_mcp_transfer_corrections` | After explicit confirmation, atomically edit or decline both transfer legs or reject stale targets |

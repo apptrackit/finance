@@ -1,5 +1,5 @@
 import type { TradeFacts } from '../../../../shared/investment-trade'
-import type { PendingKind } from '../../lib/transaction-review'
+import type { PendingKind, ReviewSource } from '../../lib/transaction-review'
 import { sumAmounts } from '../../lib/amount'
 
 export type Transaction = TradeFacts & {
@@ -17,6 +17,7 @@ export type Transaction = TradeFacts & {
   occurrence_date?: string | null
   estimated_amount?: number | null
   pending_kind?: PendingKind | null
+  review_source?: ReviewSource | null
   review_batch_id?: string | null
   review_flags?: unknown
   confirmed_at?: number | null
