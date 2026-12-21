@@ -185,3 +185,9 @@ Manual valuation reads include the current total/per-unit observation, actual as
 Market quote reads now share the API’s provider adapter and D1 cache directly, including actual timestamps, normalized fiat/minor units, stale/missing states and nullable daily moves. Duplicate account symbols reuse one quote; no USD currency is fabricated. Stale quotes remain warned last observations, and invalid history cannot erase independently valid current price metadata. Historical input contracts are documented in [market sources](../docs/investment-market-data.md); no new MCP tool or investment write is added.
 
 Investment portfolio metrics use the independent shared D1 read adapter and moving weighted-average engine described in [investment metrics](../docs/investment-metrics.md). Net-worth exclusions apply. Current value and gains have independent coverage, partial totals retain warnings, and complete daily return percentages await #132. Preview investment writes are API-only; MCP adds no investment mutation tool.
+
+### Forecast evidence and cash scope
+
+Use get_recurring_forecast with page starting at 1. Increment while either truncation flag is true, keeping dates and currency fixed. Pages contain up to 200 occurrences and 100 one-time items. Totals, counts and liquid_cash_movements cover the entire range on every page. Never sum them across pages. Restart if inputs change. More than 1,000 active rules, 2,000 queued or 2,000 one-time rows in range, or 20,000 occurrences fail explicitly.
+
+Scheduled execution starts at the next UTC run for forward forecasts. Earlier runs consume finite slots before a later window. Locked accounts block projections on either leg. Ordinary spending includes cash-excluded accounts and omits transfers. For the cash outlook, use the daily liquid movements once. These include only eligible cash legs, including transfer settlements, with the usual partial FX warnings.
