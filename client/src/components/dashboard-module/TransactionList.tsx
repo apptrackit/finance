@@ -14,7 +14,7 @@ import { AccountFilterSelect } from '../common/AccountFilterSelect'
 import { Select } from '../common/select'
 import { Card, CardContent, CardHeader, CardTitle } from '../common/card'
 import { Modal } from '../common/modal'
-import { CalendarDays, List, Plus, X, ArrowDownLeft, ArrowUpRight, Receipt, Pencil, Trash2, Check, ArrowRightLeft, ChevronDown, MoreHorizontal, SlidersHorizontal, Split, Search, Clock, AlertCircle, Loader2, Undo2, ClipboardList } from 'lucide-react'
+import { CalendarDays, List, Plus, X, ArrowDownLeft, ArrowUpRight, Receipt, Pencil, Trash2, Check, ArrowRightLeft, ChevronDown, MoreHorizontal, SlidersHorizontal, Split, Search, Clock, AlertCircle, Loader2, Undo2, ArrowRight, ClipboardList } from 'lucide-react'
 import { format, startOfMonth, endOfMonth, differenceInCalendarDays, parseISO } from 'date-fns'
 import { API_BASE_URL, apiFetch } from '../../config'
 import { usePrivacy } from '../../context/PrivacyContext'
@@ -1027,22 +1027,42 @@ export function TransactionList({
     const destination = target.review_source === 'chatgpt_mcp' ? 'MCP edit' : original ? 'Original estimate' : 'Previous edit'
     const current = actualOf(tx)
     const showDate = target.date !== tx.date
-    const previewRow = (label: string, amount: number | null, date: string) => (
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-2">
-        <dt className="text-xs text-muted-foreground">{label}</dt>
-        <dd className="ml-auto text-right text-sm font-semibold tabular-nums">
-          {amount === null ? 'Incomplete amount' : nativeAmount(amount, tx.account_id, false)}
-          {showDate && <div className="text-xs font-normal text-muted-foreground">{format(parseISO(date), 'MMM d, yyyy')}</div>}
-        </dd>
+    const from = current === null ? 'Incomplete' : nativeAmount(current, tx.account_id, false)
+    const to = nativeAmount(target.amount, tx.account_id, false)
+    const stacked = Math.max(from.length, to.length) > 10
+    const amountColumn = (label: string, value: string, restored = false) => (
+      <div className="min-w-0 text-center">
+        <div className="text-xs font-medium text-muted-foreground">{label}</div>
+        <div className={cn('mt-1 text-xl font-semibold tracking-tight tabular-nums [overflow-wrap:anywhere] sm:text-2xl',
+          restored ? 'text-primary' : 'text-foreground', value === 'Incomplete' && 'text-sm sm:text-base')}>
+          {value}
+        </div>
       </div>
     )
     const approved = await confirm({
       title: 'Revert this change?',
-      message: tx.description || getCategoryName(tx.category_id),
-      preview: <dl className="mt-3 divide-y divide-border rounded-lg border border-border bg-background px-3">
-        {previewRow('Current amount', current, tx.date)}
-        {previewRow(destination, target.amount, target.date)}
-      </dl>,
+      message: 'The payment will stay pending.',
+      preview: <>
+        <div className={cn('mt-3 grid items-center gap-2 rounded-xl border border-border bg-background px-2 py-4',
+          stacked ? 'grid-cols-1' : 'grid-cols-[1fr_auto_1fr]')}>
+          {amountColumn('Current', from)}
+          <ArrowRight aria-hidden="true" className={cn('size-7 justify-self-center text-primary', stacked ? 'rotate-90' : 'mt-5')} />
+          {amountColumn('Revert to', to, true)}
+        </div>
+        <dl className="mt-4 grid grid-cols-[auto_1fr] items-baseline gap-x-3 gap-y-2 text-sm">
+          <dt className="text-muted-foreground">Payment</dt>
+          <dd className="text-right font-medium [overflow-wrap:anywhere]">{tx.description || getCategoryName(tx.category_id)}</dd>
+          <dt className="text-muted-foreground">Account</dt>
+          <dd className="text-right [overflow-wrap:anywhere]">{getAccountName(tx.account_id)}</dd>
+          <dt className="text-muted-foreground">Restoring</dt>
+          <dd className="text-right font-medium">{destination}</dd>
+          <dt className="text-muted-foreground">Date</dt>
+          <dd className="flex flex-wrap items-center justify-end gap-x-1.5 text-right">
+            {showDate && <><span className="text-muted-foreground">{format(parseISO(tx.date), 'MMM d, yyyy')}</span><span>→</span></>}
+            <span>{format(parseISO(target.date), 'MMM d, yyyy')}</span>
+          </dd>
+        </dl>
+      </>,
       confirmText: 'Revert',
       cancelText: 'Cancel',
     })
