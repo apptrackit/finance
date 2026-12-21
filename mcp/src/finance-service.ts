@@ -1,3 +1,4 @@
+import { Management } from './management'
 import { createInvestmentMetricsReader } from '../../shared/investment-metrics-reader'
 import { tradeCoverage } from '../../shared/investment-trade'
 import { HOLDING_ACCOUNT_SELECT, mapHoldingAccount } from '../../shared/holding'
@@ -98,6 +99,8 @@ function round(value: number) {
 
 export class FinanceService {
   constructor(private env: Env) {}
+
+  get management() { return new Management(this.env.DB) }
 
   listReviewDrafts(args: Record<string, unknown>) { return new ReviewCorrectionService(this.env).list(args) }
   prepareReviewCorrections(args: Record<string, unknown>) { return new ReviewCorrectionService(this.env).prepare(args) }
@@ -847,7 +850,11 @@ export class FinanceService {
     const accountIds = stringArray(filters.account_ids, 'account_ids')
     const categoryIds = stringArray(filters.category_ids, 'category_ids')
     const requestedStatuses = stringArray(filters.statuses, 'statuses')
-    const statuses = requestedStatuses?.length ? requestedStatuses : ['posted']
+    const standalone = filters.ordinary_upcoming === true
+    if (standalone && (filters.schedule_id || filters.split_id || requestedStatuses?.some(status => status !== 'pending'))) {
+      throw new Error('ordinary_upcoming only supports standalone pending payments')
+    }
+    const statuses = standalone ? ['pending'] : requestedStatuses?.length ? requestedStatuses : ['posted']
     if (statuses.some(status => !['posted', 'pending', 'cancelled'].includes(status))) throw new Error('statuses may contain only posted, pending, or cancelled')
     const type = filters.type
     if (type !== undefined && !['income', 'expense'].includes(String(type))) throw new Error('type must be income or expense')
@@ -869,12 +876,14 @@ export class FinanceService {
     if (!includeTransfers) clauses.push('t.linked_transaction_id IS NULL')
     if (text) { clauses.push('(LOWER(COALESCE(t.description, \'\')) LIKE ? OR LOWER(COALESCE(s.description, \'\')) LIKE ? OR LOWER(a.name) LIKE ? OR LOWER(COALESCE(c.name, \'\')) LIKE ?)'); values.push(...Array(4).fill(`%${text.toLowerCase()}%`)) }
     const orderExpression = sortBy === 'amount_magnitude' ? `ABS(t.amount) ${sortOrder.toUpperCase()}, t.date DESC` : `t.date ${sortOrder.toUpperCase()}`
+    if (standalone) clauses.push("t.pending_kind='upcoming' AND t.schedule_id IS NULL AND t.occurrence_date IS NULL AND t.linked_transaction_id IS NULL AND t.split_id IS NULL")
+    if (typeof filters.schedule_id === 'string') { clauses.push('t.schedule_id = ?'); values.push(filters.schedule_id) }
     if (splitId) { clauses.push('t.split_id = ?'); values.push(splitId) }
     const query = `SELECT t.*, s.description AS split_description, a.name AS account_name, a.currency AS account_currency, c.name AS category_name, c.icon AS category_icon FROM transactions t JOIN accounts a ON a.id = t.account_id LEFT JOIN categories c ON c.id = t.category_id LEFT JOIN transaction_splits s ON s.id = t.split_id WHERE ${clauses.join(' AND ')} ORDER BY ${orderExpression}, t.rowid DESC LIMIT ? OFFSET ?`
     const results = (await this.env.DB.prepare(query).bind(...values, limit + 1, offset).all<Record<string, unknown>>()).results
     const hasMore = results.length > limit
     return {
-      as_of: new Date().toISOString(), filters: { start_date: startDate || null, end_date: endDate || null, account_ids: accountIds || [], category_ids: categoryIds || [], statuses, type: type || null, text: text || null, include_transfers: includeTransfers, split_id: splitId || null },
+      as_of: new Date().toISOString(), filters: { start_date: startDate || null, end_date: endDate || null, account_ids: accountIds || [], category_ids: categoryIds || [], statuses, type: type || null, text: text || null, include_transfers: includeTransfers, split_id: splitId || null, schedule_id: filters.schedule_id ?? null, ordinary_upcoming: standalone },
       sort: { by: sortBy, order: sortOrder },
       transactions: results.slice(0, limit).map(({ recurring_undo: _undo, ...row }) => ({
         ...row,
