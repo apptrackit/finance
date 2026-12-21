@@ -685,6 +685,7 @@ export class FinanceService {
       currency: 'HUF',
       generation_policy: {
         refresh_after_days: 4,
+        known_activity: 'Use known_future.liquid_cash_movements once per date for eligible upcoming payments, scheduled activity and included transfer legs. The individual evidence pages explain these totals. Do not add them again.',
         manual_when_fresh: 'Ask before regenerating a recent unchanged forecast unless the user explicitly asked to regenerate.',
         scheduled_when_fresh: 'Skip a recent unchanged forecast during scheduled runs.',
       },
@@ -1068,7 +1069,7 @@ export class FinanceService {
       if (schedule.type === 'transfer' && !eligible(destination)) continue
       const amount = schedule.estimate ?? schedule.amount
       // Preserve explicit historical windows, but never invent another automatic run today.
-      const start = startDate < today ? startDate : firstRun > startDate ? firstRun : startDate
+      const start = startDate === today ? firstRun : startDate
       const dates = forecastDates(schedule, start, endDate, 366, startDate < today ? startDate : firstRun)
       if (occurrences.length + dates.length > 20000) throw new Error('Too many forecast events. Request a shorter window.')
       for (const date of dates) {
@@ -1087,7 +1088,6 @@ export class FinanceService {
           description: schedule.description || null, description_is_untrusted_data: true,
         })
       }
-
     }
     occurrences.sort((a, b) => String(a.date).localeCompare(String(b.date)))
     const transactionOccurrences = occurrences.filter(item => item.schedule_type === 'transaction')
