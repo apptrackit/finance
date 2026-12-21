@@ -14,7 +14,7 @@ import { TransferReviewCorrectionService } from './transfer-review-corrections'
 
 // Count skipped slots arithmetically, so a later report window neither
 // restarts a finite rule nor has to scan every intervening calendar day.
-function reviewDates(schedule: RecurringScheduleRow, start: string, end: string, limit: number, today: string) {
+function forecastDates(schedule: RecurringScheduleRow, start: string, end: string, limit: number, today: string) {
   const first = start < today ? today : start
   const dates = recurringDates(schedule, first, end, limit)
   if (!dates.length || schedule.remaining_occurrences == null || first <= today) return dates
@@ -685,6 +685,7 @@ export class FinanceService {
       currency: 'HUF',
       generation_policy: {
         refresh_after_days: 4,
+        known_activity: 'Use known_future.liquid_cash_movements once per date for eligible upcoming payments, scheduled activity and included transfer legs. The individual evidence pages explain these totals. Do not add them again.',
         manual_when_fresh: 'Ask before regenerating a recent unchanged forecast unless the user explicitly asked to regenerate.',
         scheduled_when_fresh: 'Skip a recent unchanged forecast during scheduled runs.',
       },
@@ -764,18 +765,10 @@ export class FinanceService {
     }
     const materialAmount = Math.max(10_000, Math.abs(currentCash) * 0.015)
     const knownMovementByDay = new Map<number, number>()
-    const addKnownMovement = (item: Record<string, unknown>) => {
-      const date = typeof item.date === 'string' ? item.date : null
-      const amount = typeof item.amount === 'number' && Number.isFinite(item.amount) ? item.amount : null
-      if (!date || amount === null || Math.abs(amount) < materialAmount) return
+    for (const {date, amount} of knownFuture.liquid_cash_movements) {
       const day = daysBetween(generationDate, date) - 1
-      if (day < 1 || day > 90) return
-      knownMovementByDay.set(day, (knownMovementByDay.get(day) || 0) + amount)
+      if (day >= 1 && day <= 90) knownMovementByDay.set(day, amount)
     }
-    for (const occurrence of knownFuture.occurrences as Array<Record<string, unknown>>) {
-      if (occurrence.schedule_type === 'transaction') addKnownMovement(occurrence)
-    }
-    for (const pending of knownFuture.pending_one_time_transactions as Array<Record<string, unknown>>) addKnownMovement(pending)
     for (const [day, movement] of knownMovementByDay) {
       if (Math.abs(movement) < materialAmount) continue
       const dailyDelta = expectedDeltas[day - 1]
@@ -1026,25 +1019,40 @@ export class FinanceService {
     const [accounts, categories, snapshot, rates] = await Promise.all([
       this.accounts(), this.categories(),
       this.env.DB.batch([
-        this.env.DB.prepare('SELECT * FROM recurring_estimates WHERE is_active = 1 ORDER BY created_at DESC'),
+        this.env.DB.prepare('SELECT * FROM recurring_estimates WHERE is_active = 1 ORDER BY created_at DESC, id LIMIT 1001'),
         this.env.DB.prepare(`SELECT * FROM transactions WHERE status = 'pending' AND pending_kind = 'upcoming'
-          AND occurrence_date IS NULL AND date BETWEEN ? AND ? ORDER BY date ASC, rowid DESC LIMIT 101`).bind(startDate, endDate),
+          AND occurrence_date IS NULL AND date BETWEEN ? AND ? ORDER BY date ASC, rowid DESC LIMIT 2001`).bind(startDate, endDate),
         this.env.DB.prepare(`SELECT t.*,s.frequency FROM transactions t LEFT JOIN recurring_schedules s ON s.id=t.schedule_id
           WHERE t.status='pending' AND t.pending_kind='upcoming' AND t.occurrence_date IS NOT NULL
-          AND t.date BETWEEN ? AND ? ORDER BY t.date,t.rowid DESC LIMIT 201`).bind(startDate, endDate),
+          AND t.date BETWEEN ? AND ? ORDER BY t.date,t.rowid DESC LIMIT 2001`).bind(startDate, endDate),
       ]),
       this.rates(currency),
     ])
     const schedules = snapshot[0].results as RecurringScheduleRow[]
     const pending = snapshot[1].results as TransactionRow[]
     const queued = snapshot[2].results as (TransactionRow & { schedule_id: string; frequency: string | null })[]
+    // Fail explicitly at the computation budget. Display limits never trim totals.
+    if (schedules.length > 1000 || pending.length > 2000 || queued.length > 2000) {
+      throw new Error('Forecast input limit exceeded. Request a shorter window or reduce active schedules.')
+    }
+    const page = Number(args.page ?? 1)
+    const firstRun = addUtcDays(today, 1)
+    const cash = new Map<string, number>()
+    function recordCash(date: string, delta: number) {
+      cash.set(date, (cash.get(date) ?? 0) + delta)
+    }
+    const eligible = (a?: AccountRow): a is AccountRow =>
+      !!a && a.type !== 'investment' && a.archived_at == null && !a.is_locked
+    const liquid = (a: AccountRow, amount: number) =>
+      a.exclude_from_cash_balance ? 0 : this.convert(amount, a.currency, currency, rates)
     const accountMap = new Map(accounts.map(account => [account.id, account]))
     const categoryMap = new Map(categories.map(category => [category.id, category]))
     const occurrences: Array<Record<string, unknown>> = []
     const warnings = this.conversionWarnings(accounts.filter(account => account.type !== 'investment'), currency, rates)
     for (const tx of queued) {
       const account = accountMap.get(tx.account_id)
-      if (!account || account.archived_at != null) continue
+      if (!eligible(account)) continue
+      recordCash(tx.date, liquid(account, tx.amount))
       occurrences.push({
         date: tx.date, schedule_id: tx.schedule_id, schedule_type: 'transaction', frequency: tx.frequency,
         account_id: tx.account_id, account_name: account.name, category_id: tx.category_id ?? null,
@@ -1056,14 +1064,19 @@ export class FinanceService {
     }
     for (const schedule of schedules) {
       const account = accountMap.get(schedule.account_id)
-      if (!account || account.archived_at != null || (schedule.to_account_id && accountMap.get(schedule.to_account_id)?.archived_at != null) || schedule.remaining_occurrences === 0) continue
-      if (schedule.estimate_method && account.is_locked) continue
+      const destination = schedule.to_account_id ? accountMap.get(schedule.to_account_id) : undefined
+      if (!eligible(account) || schedule.remaining_occurrences === 0) continue
+      if (schedule.type === 'transfer' && !eligible(destination)) continue
       const amount = schedule.estimate ?? schedule.amount
-      const available = Math.max(0, 201 - occurrences.length)
-      const dates = schedule.estimate_method
-        ? reviewDates(schedule, startDate, endDate, available, today)
-        : recurringDates(schedule, startDate, endDate, available)
+      // Preserve explicit historical windows, but never invent another automatic run today.
+      const start = startDate === today ? firstRun : startDate
+      const dates = forecastDates(schedule, start, endDate, 366, startDate < today ? startDate : firstRun)
+      if (occurrences.length + dates.length > 20000) throw new Error('Too many forecast events. Request a shorter window.')
       for (const date of dates) {
+        const impact = schedule.type === 'transfer' && destination
+          ? liquid(account, -Math.abs(amount)) + liquid(destination, Math.abs(schedule.amount_to ?? amount))
+          : liquid(account, amount)
+        recordCash(date, impact)
         occurrences.push({
           date, schedule_id: schedule.id, schedule_type: schedule.type, frequency: schedule.frequency,
           account_id: schedule.account_id, account_name: account.name, to_account_id: schedule.to_account_id || null,
@@ -1075,15 +1088,14 @@ export class FinanceService {
           description: schedule.description || null, description_is_untrusted_data: true,
         })
       }
-      if (occurrences.length >= 201) break
     }
     occurrences.sort((a, b) => String(a.date).localeCompare(String(b.date)))
-    const returnedOccurrences = occurrences.slice(0, 200)
-    const transactionOccurrences = returnedOccurrences.filter(item => item.schedule_type === 'transaction')
+    const transactionOccurrences = occurrences.filter(item => item.schedule_type === 'transaction')
     const expectedIncome = transactionOccurrences.filter(item => Number(item.amount) > 0).reduce((sum, item) => sum + Number(item.amount), 0)
     const expectedExpenses = transactionOccurrences.filter(item => Number(item.amount) < 0).reduce((sum, item) => sum + Math.abs(Number(item.amount)), 0)
-    const upcoming = pending.slice(0, 100).map(transaction => {
+    const upcoming = pending.filter(t => eligible(accountMap.get(t.account_id))).map(transaction => {
       const account = accountMap.get(transaction.account_id)
+      if (account) recordCash(transaction.date, liquid(account, transaction.amount))
       const nativeCurrency = account?.currency || null
       return {
         ...transaction,
@@ -1105,10 +1117,12 @@ export class FinanceService {
         pending_income: round(pendingIncome), pending_expenses: round(pendingExpenses), pending_net: round(pendingIncome - pendingExpenses),
         total_known_income: round(expectedIncome + pendingIncome), total_known_expenses: round(expectedExpenses + pendingExpenses),
         total_known_net: round(expectedIncome + pendingIncome - expectedExpenses - pendingExpenses),
-        scheduled_occurrence_count: returnedOccurrences.length, pending_one_time_count: upcoming.length,
+        scheduled_occurrence_count: occurrences.length, pending_one_time_count: upcoming.length,
       },
-      occurrences: returnedOccurrences, occurrences_truncated: occurrences.length > 200,
-      pending_one_time_transactions: upcoming, pending_truncated: pending.length > 100,
+      page,
+      liquid_cash_movements: [...cash].sort(([a],[b]) => a.localeCompare(b)).map(([date, amount]) => ({ date, amount: round(amount) })),
+      occurrences: occurrences.slice((page - 1) * 200, page * 200), occurrences_truncated: occurrences.length > page * 200,
+      pending_one_time_transactions: upcoming.slice((page - 1) * 100, page * 100), pending_truncated: upcoming.length > page * 100,
       conversion_status: warnings.length ? 'partial' : 'complete', warnings,
     }
   }
