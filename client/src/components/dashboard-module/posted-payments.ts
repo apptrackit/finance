@@ -1,3 +1,4 @@
+import type { RecurringActual } from '../../../../shared/recurring-undo'
 import type { TradeFacts } from '../../../../shared/investment-trade'
 import type { PendingKind, ReviewSource } from '../../lib/transaction-review'
 import { sumAmounts } from '../../lib/amount'
@@ -15,6 +16,7 @@ export type Transaction = TradeFacts & {
   exclude_from_estimate?: boolean
   status?: 'posted' | 'pending' | 'cancelled'
   can_revert_actual?: boolean
+  revert_preview?: RecurringActual
   occurrence_date?: string | null
   estimated_amount?: number | null
   pending_kind?: PendingKind | null

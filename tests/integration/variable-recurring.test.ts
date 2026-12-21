@@ -186,11 +186,15 @@ it('reverts saved manual and MCP actuals in order, preserving the original occur
   expect((await f.request(path, 'PUT', { amount: -110, date: '2025-01-03' })).ok).toBe(true)
   const [manual] = await payments()
   expect(manual).toMatchObject({ amount: -110, review_source: 'manual' })
+  const pending = await (await f.request('/transactions/upcoming')).json() as { revert_preview: unknown }[]
+  expect(pending[0].revert_preview).toEqual({ amount: -105, date: '2025-01-02', review_source: 'chatgpt_mcp' })
+  expect(pending[0]).not.toHaveProperty('recurring_undo')
   await f.db.prepare("UPDATE accounts SET is_locked=1 WHERE id='cash'").run()
   expect((await revert(manual.updated_at)).status).toBe(409)
   await f.db.prepare("UPDATE accounts SET is_locked=0 WHERE id='cash'").run()
   const mcp = await (await revert(manual.updated_at)).json() as { updated_at: number }
   expect(mcp).toMatchObject({ amount: -105, date: '2025-01-02', review_source: 'chatgpt_mcp', can_revert_actual: true })
+  expect(mcp).toMatchObject({ revert_preview: { amount: -100, date: '2025-01-01', review_source: 'manual' } })
   expect((await revert(manual.updated_at)).status).toBe(409)
   const original = await (await revert(mcp.updated_at)).json() as { updated_at: number }
   expect(original).toMatchObject({ amount: -100, date: '2025-01-01', occurrence_date: '2025-01-01',

@@ -40,6 +40,7 @@ type AlertType = 'info' | 'success' | 'warning' | 'error' | 'confirm'
 interface AlertOptions {
   title?: string
   message: string
+  preview?: ReactNode
   type?: AlertType
   confirmText?: string
   cancelText?: string
@@ -198,7 +199,7 @@ export function AlertProvider({ children }: { children: ReactNode }) {
                       }
                     }
                   }}
-                  className={`rounded-lg border shadow-lg p-4 ${getAlertStyles(
+                  className={`rounded-lg border shadow-lg p-4 ${alert.preview ? 'border-border bg-card' : getAlertStyles(
                     alert.type || 'info'
                   )} backdrop-blur-sm`}
                 >
@@ -213,6 +214,7 @@ export function AlertProvider({ children }: { children: ReactNode }) {
                         </h3>
                       )}
                       <p className="text-sm text-foreground/90">{alert.message}</p>
+                      {alert.preview}
 
                       {/* Action buttons for confirm type */}
                       {alert.type === 'confirm' && (

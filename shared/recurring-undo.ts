@@ -1,15 +1,15 @@
-type Actual = { amount: number; date: string; review_source: 'manual' | 'chatgpt_mcp' }
+export type RecurringActual = { amount: number; date: string; review_source: 'manual' | 'chatgpt_mcp' }
 type Payment = {
   amount: number
   date: string
-  review_source?: Actual['review_source'] | null
+  review_source?: RecurringActual['review_source'] | null
   recurring_undo?: string | null
   occurrence_date?: string | null
   estimated_amount?: number | null
 }
 
 // Keep the original estimate independently so it remains reachable after many edits.
-function history(row: Payment): Actual[] {
+function history(row: Payment): RecurringActual[] {
   return JSON.parse(row.recurring_undo ?? '[]')
 }
 

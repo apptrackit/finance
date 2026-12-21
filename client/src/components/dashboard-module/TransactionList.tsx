@@ -1020,7 +1020,34 @@ export function TransactionList({
   const hasInlineChange = (tx: Transaction) => draftOf(tx) !== formatAmount(Math.abs(tx.amount))
   const revertActual = async (tx: Transaction) => {
     if (pendingActionId) return
-    if (hasInlineChange(tx)) {
+    const inline = hasInlineChange(tx)
+    const target = inline ? tx : tx.revert_preview
+    if (!target || privacyMode === 'hidden') return
+    const original = target.amount === tx.estimated_amount && target.date === tx.occurrence_date
+    const destination = target.review_source === 'chatgpt_mcp' ? 'MCP edit' : original ? 'Original estimate' : 'Previous edit'
+    const current = actualOf(tx)
+    const showDate = target.date !== tx.date
+    const previewRow = (label: string, amount: number | null, date: string) => (
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-2">
+        <dt className="text-xs text-muted-foreground">{label}</dt>
+        <dd className="ml-auto text-right text-sm font-semibold tabular-nums">
+          {amount === null ? 'Incomplete amount' : nativeAmount(amount, tx.account_id, false)}
+          {showDate && <div className="text-xs font-normal text-muted-foreground">{format(parseISO(date), 'MMM d, yyyy')}</div>}
+        </dd>
+      </div>
+    )
+    const approved = await confirm({
+      title: 'Revert this change?',
+      message: tx.description || getCategoryName(tx.category_id),
+      preview: <dl className="mt-3 divide-y divide-border rounded-lg border border-border bg-background px-3">
+        {previewRow('Current amount', current, tx.date)}
+        {previewRow(destination, target.amount, target.date)}
+      </dl>,
+      confirmText: 'Revert',
+      cancelText: 'Cancel',
+    })
+    if (!approved) return
+    if (inline) {
       setActualDrafts(prev => {
         const next = { ...prev }
         delete next[draftKey(tx)]
@@ -1480,7 +1507,7 @@ export function TransactionList({
           {editedByMcp && <span className="rounded-md bg-violet-200/70 px-1.5 py-0.5 font-semibold text-violet-800 dark:bg-violet-400/20 dark:text-violet-200">Edited via MCP</span>}
           {ready && <span>Estimate {nativeAmount(tx.estimated_amount ?? tx.amount, tx.account_id, false)}</span>}
           {tx.occurrence_date && tx.date !== tx.occurrence_date && <span>· Scheduled {format(parseISO(tx.occurrence_date), 'MMM d, yyyy')}</span>}
-          {!locked && privacyMode !== 'hidden' && (inlineChanged || tx.can_revert_actual) && (
+          {!locked && privacyMode !== 'hidden' && (inlineChanged || tx.revert_preview) && (
             <button type="button" className="inline-flex min-h-7 items-center gap-1 rounded-md px-1.5 font-medium text-primary hover:bg-primary/10 disabled:opacity-50"
               disabled={pendingActionId !== null} onClick={() => revertActual(tx)}
               title={inlineChanged ? 'Restore the saved amount' : 'Restore the previous amount and date'}>

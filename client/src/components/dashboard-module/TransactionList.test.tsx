@@ -17,8 +17,9 @@ vi.mock('../../context/PrivacyContext', () => ({
   usePrivacy: () => ({ privacyMode: privacy.mode, shouldHideInvestment: () => privacy.mode === 'hidden' }),
 }))
 
+const confirmAction = vi.hoisted(() => vi.fn<(options: { preview?: import('react').ReactNode }) => Promise<boolean>>().mockResolvedValue(true))
 vi.mock('../../context/AlertContext', () => ({
-  useAlert: () => ({ confirm: vi.fn(async () => true), showAlert: vi.fn() }),
+  useAlert: () => ({ confirm: confirmAction, showAlert: vi.fn() }),
 }))
 
 describe('TransactionList transfer reviews', () => {
@@ -371,13 +372,28 @@ describe('dashboard transaction presentation', () => {
       id: 'bill', account_id: 'source', amount: -515, estimated_amount: -500, updated_at: 18,
       date: '2020-01-02', occurrence_date: '2020-01-01', description: 'Studio', pending_kind: 'upcoming',
       review_source: 'chatgpt_mcp', status: 'pending', can_revert_actual: true,
+      revert_preview: { amount: -500, date: '2020-01-01', review_source: 'manual' },
     }] })
     const actual = screen.getByLabelText('Actual amount for Studio')
     await user.clear(actual)
     await user.type(actual, '530')
+    confirmAction.mockResolvedValueOnce(false)
+    await user.click(screen.getByRole('button', { name: 'Revert' }))
+    const inline = render(<>{confirmAction.mock.lastCall?.[0].preview}</>)
+    expect(inline.container).toHaveTextContent('Current amount530 HUF')
+    expect(inline.container).toHaveTextContent('MCP edit515 HUF')
+    expect(actual).toHaveValue('530')
+    inline.unmount()
     await user.click(screen.getByRole('button', { name: 'Revert' }))
     expect(actual).toHaveValue('515')
     expect(screen.getByText('Edited via MCP')).toBeInTheDocument()
+    expect(apiFetch).not.toHaveBeenCalledWith('/api/transactions/bill/revert-actual', expect.anything())
+    confirmAction.mockResolvedValueOnce(false)
+    await user.click(screen.getByRole('button', { name: 'Revert' }))
+    const saved = render(<>{confirmAction.mock.lastCall?.[0].preview}</>)
+    expect(saved.container).toHaveTextContent('Current amount515 HUFJan 2, 2020')
+    expect(saved.container).toHaveTextContent('Original estimate500 HUFJan 1, 2020')
+    saved.unmount()
     expect(apiFetch).not.toHaveBeenCalledWith('/api/transactions/bill/revert-actual', expect.anything())
     await user.click(screen.getByRole('button', { name: 'Revert' }))
     expect(apiFetch).toHaveBeenCalledWith('/api/transactions/bill/revert-actual', expect.objectContaining({
