@@ -24,6 +24,24 @@ env:
   TZ: Europe/Budapest
 
 jobs:
+  version:
+    name: Version validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+      - run: node --test scripts/check-version.test.mjs
+      - name: Validate application version
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: node scripts/check-version.mjs "$BASE_SHA" "$GITHUB_BASE_REF" "$GITHUB_HEAD_REF"
+
   workflow:
     name: Workflow validation
     runs-on: ubuntu-latest
@@ -224,7 +242,7 @@ jobs:
   ci:
     name: CI passed
     if: ${{ always() }}
-    needs: [workflow, test-api, test-client, test-client-node26, test-mcp, test-deploy, integration, build-client, typecheck-api, lint-client]
+    needs: [version, workflow, test-api, test-client, test-client-node26, test-mcp, test-deploy, integration, build-client, typecheck-api, lint-client]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

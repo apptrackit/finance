@@ -6,6 +6,8 @@ Intermediate package/UI version bumps are grouped under the next published GitHu
 
 ## Unreleased
 
+- Each ordinary PR into main increments the application patch version. Milestone releases reset it to zero. [#243](https://github.com/31b4/finance/issues/243)
+
 ## v4.4.1 — 2026-12-21
 
 [GitHub release](https://github.com/31b4/finance/releases/tag/v4.4.1) · [Compare v4.4…v4.4.1](https://github.com/31b4/finance/compare/v4.4...v4.4.1)

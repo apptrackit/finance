@@ -4,11 +4,11 @@ Follow this guide to prepare and publish a Finance Manager release. A release is
 
 Use placeholders below: `X.Y` is the new version, `PREV` is the previous published tag (for example `v3.0`), and `<n>` is the release issue number.
 
-## 1. Choose the version
+## 1. Confirm the requested milestone
 
-- Versions are `vMAJOR.MINOR` tags (`v3.0`, `v3.1`). The root `package.json` stores the same value without `v` (`"version": "3.1"`); API `/version` and Settings read it through `APP_VERSION`. MCP protocol/worker versions are independent and are not bumped by a release.
+- Keep milestone tags and release titles at `vX.Y`. The application version in the root manifests, API `/version` and Settings is `X.Y.0` at release. Ordinary PRs increment only the patch and remain grouped under the next milestone. MCP protocol and Worker versions are independent.
 - GitHub release titles use only the tag name, for example `v3.2`. Do not prefix them with the application name; use the same short version heading in release notes.
-- Bump **MINOR** for normal feature and fix releases. Bump **MAJOR** only for a large redesign or an upgrade that needs deliberate user action (breaking API/MCP contract, retired features, non-trivial data migration). Use the version the user asks for; if none is given, propose one with a one-line reason before starting.
+- Only prepare a milestone explicitly requested by the user. If the milestone is unspecified, ask. For example, from `4.4.17`, a request for 4.5 becomes `4.5.0` and a request for 5.0 becomes `5.0.0`. CI accepts the next minor or the next major with minor zero. The release PR itself never adds a patch.
 - Find the previous release with `gh release view --repo 31b4/finance --json tagName,publishedAt` (latest published) and confirm it with `git fetch origin --tags`.
 
 ## 2. Issue and branch
@@ -68,7 +68,7 @@ Rename the `Unreleased` heading to the release and add a fresh empty `## Unrelea
 
 - Changed behavior the user will notice. [#124](https://github.com/31b4/finance/pull/124)
 - Maintenance: CI, tests, deployment tooling, and contributor workflow. [#125](…), [#126](…)
-- Bumped the root application version to **X.Y**, used by the API version endpoint and Settings.
+- Bumped the root application version to **X.Y.0**, used by the API version endpoint and Settings.
 
 ### Fixed
 
@@ -93,7 +93,7 @@ Section names can carry a theme when that helps scanning (for example `### Fixed
 
 ## 5. Bump the version and README
 
-- Set `"version": "X.Y"` in the root `package.json` and in **both** root entries of `package-lock.json` (top-level `version` and `packages[""].version`). Do not use `npm version`: `X.Y` is not valid semver. Confirm the lockfile diff contains only those two lines.
+- Set `"version": "X.Y.0"` in the root `package.json` and in **both** root entries of `package-lock.json` (top-level `version` and `packages[""].version`). CI requires the milestone to match the release branch. Only these version fields, `README.md` and `CHANGELOG.md` may change. Run `node scripts/check-version.mjs origin/main main "$(git branch --show-current)"` before opening the PR.
 - In `README.md`, update the "latest published release" line to the new tag and changelog anchor. GitHub anchors drop dots and turn ` — ` into `--`: `## v3.1 — 2026-10-01` → `CHANGELOG.md#v31--2026-10-01`.
 
 ## 6. Verify
