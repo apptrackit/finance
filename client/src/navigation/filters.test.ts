@@ -64,3 +64,13 @@ it('round trips a cash account on both pages and validates only with loaded acco
     expect(parse(params('account=missing'), today, undefined, accounts).account).toBe('all')
   }
 })
+
+it('round-trips an available quarter only in Analytics Year view', () => {
+  const search = (query: string) => analyticsSearch(parseAnalyticsFilters(params(query), new Date(2026, 3, 1)))
+  expect(search('period=year&year=2025&quarter=4')).toBe('period=year&year=2025&quarter=4')
+  expect(search('period=year&quarter=2')).toBe('period=year&quarter=2')
+  expect(search('period=year&quarter=3')).toBe('period=year')
+  expect(search('period=year&year=2027&quarter=1')).toBe('period=year&year=2027')
+  expect(search('period=year&quarter=0')).toBe('period=year')
+  expect(search('quarter=1')).toBe('')
+})

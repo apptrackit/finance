@@ -128,3 +128,15 @@ describe('review entries and totals', () => {
     expect(formatReportAmount(-0.001, true)).toBe('0')
   })
 })
+
+it('compares only matching quarter months and starts the running total in October', () => {
+  const data = review({
+    period: 'year', today: '2027-01-01', startDate: '2026-10-01', endDate: '2026-12-31',
+    selected: [tx('2026-09-30', 100), tx('2026-10-01', 5), tx('2026-12-31', 7)],
+    history: [tx('2025-10-01', 3), tx('2026-01-01', 200)],
+  })
+  expect(data.current.label).toBe('Oct 1 – Dec 31, 2026')
+  expect(data.previous?.label).toBe('Oct 1 – Dec 31, 2025')
+  expect(data.net.previous?.value).toBe(3)
+  expect(cumulative(data.net.current, data.current, data.period)).toEqual([0, 5, 5, 12])
+})

@@ -1,4 +1,4 @@
-import { format, parseISO, subMonths, subYears } from 'date-fns'
+import { endOfMonth, format, parseISO, subMonths, subYears } from 'date-fns'
 import { sumAmounts } from '../../lib/amount'
 import { isUpcomingProjectionTransaction } from '../../lib/transaction-review'
 import type { Account, Category, TimePeriod, Transaction } from './types'
@@ -24,7 +24,8 @@ function windowLabel(start: string, end: string, period: TimePeriod): Window {
   const last = parseISO(end)
   let label = 'All time'
   if (period === 'month') label = format(first, 'MMM d') + (end === start ? '' : '–' + last.getDate()) + format(last, ', yyyy')
-  if (period === 'year') label = end.endsWith('-12-31') ? format(first, 'yyyy') : 'Jan 1 – ' + format(last, 'MMM d, yyyy')
+  if (period === 'year') label = start.endsWith('-01-01') && end.endsWith('-12-31')
+    ? format(first, 'yyyy') : format(first, 'MMM d') + ' – ' + format(last, 'MMM d, yyyy')
   return { start, end, label }
 }
 
@@ -45,10 +46,10 @@ export function buildReview(input: Input) {
   if (period !== 'allTime' && !projected && startDate <= today && input.comparisonReady) {
     const shift = period === 'month' ? subMonths : subYears
     const start = format(shift(parseISO(startDate), 1), 'yyyy-MM-dd')
-    // Completed months compare in full. An in-progress month uses the same
-    // calendar day, clamped to the last day of the previous month.
-    const end = elapsed ? format(shift(parseISO(today), 1), 'yyyy-MM-dd')
-      : format(new Date(parseISO(startDate).getFullYear(), parseISO(startDate).getMonth(), 0), 'yyyy-MM-dd')
+    // Compare elapsed dates like for like, but include the entire final month
+    // of a completed window, even when February has a different length.
+    const shiftedEnd = shift(parseISO(elapsed ? today : endDate), 1)
+    const end = format(elapsed ? shiftedEnd : endOfMonth(shiftedEnd), 'yyyy-MM-dd')
     if (input.history.some(tx => accounts.has(tx.account_id) && isPosted(tx) && tx.date <= start)) {
       previous = windowLabel(start, end, period)
     }
@@ -105,16 +106,17 @@ export function buildReview(input: Input) {
 export type PeriodReview = ReturnType<typeof buildReview>
 
 // The plot and its entry list share one-based calendar slots, with zero reserved for the origin.
-export function reviewBuckets(activity: Activity, end: string, period: TimePeriod) {
+export function reviewBuckets(activity: Activity, range: Window, period: TimePeriod) {
   if (period === 'allTime') return []
-  const index = (date: string) => Number(period === 'month' ? date.slice(8, 10) : date.slice(5, 7))
-  const buckets = Array.from({ length: index(end) + 1 }, (): ReviewEntry[] => [])
+  const index = (date: string) => period === 'month' ? Number(date.slice(8, 10))
+    : Number(date.slice(5, 7)) - Number(range.start.slice(5, 7)) + 1
+  const buckets = Array.from({ length: index(range.end) + 1 }, (): ReviewEntry[] => [])
   for (const entry of activity.entries) buckets[index(entry.tx.date)].push(entry)
   return buckets
 }
 
 export function cumulative(activity: Activity, range: Window, period: TimePeriod) {
-  const buckets = reviewBuckets(activity, range.end, period)
+  const buckets = reviewBuckets(activity, range, period)
   if (!buckets.length) return []
   const points = [0]
   for (let i = 1; i < buckets.length; i++) points.push(sumAmounts([points[i - 1], ...buckets[i].map(entry => entry.value)]))

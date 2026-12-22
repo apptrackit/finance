@@ -99,8 +99,9 @@ export function ReviewDetails({ review, row, summary, currency, onClose }: {
   const selected = prior && previous ? previous : current
   const trend = useMemo(() => summary && !hidden && review.previous && row.previous ? reviewTrend(review, row) : null,
     [summary, hidden, review, row])
-  const buckets = useMemo(() => trend ? reviewBuckets(selected.data, selected.end, review.period) : [],
-    [trend, selected.data, selected.end, review.period])
+  const range = prior && review.previous ? review.previous : review.current
+  const buckets = useMemo(() => trend ? reviewBuckets(selected.data, range, review.period) : [],
+    [trend, selected.data, range, review.period])
   const index = trend && selection ? Math.min(selection.index, trend.last) : null
   const yearly = review.period === 'year'
   const bucket = index === null ? undefined : buckets[index]

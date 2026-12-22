@@ -1,4 +1,4 @@
-import type { AnalyticsFilters, FilterChange } from '../../navigation/filters'
+import { availableQuarters, type AnalyticsFilters, type FilterChange } from '../../navigation/filters'
 import { convertCurrency, sumConversions } from '../../../../shared/currency'
 import { MissingExchangeRates } from '../common/MissingExchangeRates'
 import { FinancePageLoader } from '../common/FinancePageLoader'
@@ -11,7 +11,7 @@ import { Button } from '../common/button'
 import { Calendar, ChevronLeft, ChevronRight, SlidersHorizontal } from 'lucide-react'
 import { loadWidgetVisibility, saveWidgetVisibility, type WidgetId } from './widgetConfig'
 import { WidgetConfigPanel } from './WidgetConfigPanel'
-import { format, parseISO, subMonths, addMonths, startOfMonth, endOfMonth, subYears, addYears, startOfYear, endOfYear } from 'date-fns'
+import { format, parseISO, subMonths, addMonths, startOfMonth, endOfMonth, subYears, addYears, startOfYear, endOfYear, startOfQuarter, endOfQuarter, setQuarter } from 'date-fns'
 import { API_BASE_URL, apiFetch } from '../../config'
 import { convertToMasterCurrency as convertUtil } from './utils'
 import { buildReview } from './period-review'
@@ -89,6 +89,8 @@ export function Analytics({
   const selectedExpenseCategory = viewFilters.expenseCategory
   const selectedIncomeCategory = viewFilters.incomeCategory
   const selectedDate = useMemo(() => parseISO(viewFilters.date), [viewFilters.date])
+  const quarterCount = availableQuarters(selectedDate, new Date())
+  const quarter = period === 'year' && viewFilters.quarter && viewFilters.quarter <= quarterCount ? viewFilters.quarter : undefined
   const incomeExpensesTrendResolution = viewFilters.resolution
   const setProjectionMode = (mode: AnalyticsFilters['mode']) => changeFilters({ mode })
   const setSelectedExpenseCategory = (expenseCategory: string) => changeFilters({ expenseCategory })
@@ -114,6 +116,13 @@ export function Analytics({
         endDate: format(endOfMonth(selectedDate), 'yyyy-MM-dd')
       }
     }
+    if (quarter) {
+      const date = setQuarter(selectedDate, quarter)
+      return {
+        startDate: format(startOfQuarter(date), 'yyyy-MM-dd'),
+        endDate: format(endOfQuarter(date), 'yyyy-MM-dd')
+      }
+    }
     if (period === 'year') {
       return {
         startDate: format(startOfYear(selectedDate), 'yyyy-MM-dd'),
@@ -121,7 +130,7 @@ export function Analytics({
       }
     }
     return { startDate: '2000-01-01', endDate: format(new Date(), 'yyyy-MM-dd') }
-  }, [period, selectedDate])
+  }, [period, selectedDate, quarter])
 
   const projectableUpcomingTransactions = useMemo(() => {
     if (!projectionReady) return []
@@ -279,8 +288,8 @@ export function Analytics({
   }, [conversionsAvailable, transactionsForAnalytics, accounts, period, today, customDateRange, convertToMasterCurrency])
 
   const cashBalanceComparison = useMemo(() => period === 'allTime' ? undefined : buildCashBalanceComparison({
-    accounts, transactions, unit: period, selectedDate: customDateRange.startDate, today, masterCurrency, exchangeRates,
-  }), [period, accounts, transactions, customDateRange.startDate, today, masterCurrency, exchangeRates])
+    accounts, transactions, unit: period, quarter, selectedDate: customDateRange.startDate, today, masterCurrency, exchangeRates,
+  }), [period, quarter, accounts, transactions, customDateRange.startDate, today, masterCurrency, exchangeRates])
   const cashComparisonDisabledReason = isProjected ? `Switch to Actual to compare previous-${period === 'year' ? 'year' : 'month'} balances.`
     : !comparisonReady ? 'Comparison is unavailable until account and transaction history refresh succeeds.' : undefined
 
@@ -319,6 +328,10 @@ export function Analytics({
     year: 'Year'
   }
 
+  const selectPeriod = (period: TimePeriod) => {
+    changeFilters({ period, quarter: undefined, mode: 'actual', resolution: 'default' })
+  }
+
   const navigateBack = () => {
     changeFilters({ mode: 'actual', pinned: true, date: format(period === 'month' ? subMonths(selectedDate, 1) : subYears(selectedDate, 1), 'yyyy-MM-dd') })
   }
@@ -332,7 +345,7 @@ export function Analytics({
   const periodDisplayLabel = period === 'month'
     ? format(selectedDate, isSelectedInCurrentYear ? 'MMMM' : 'MMMM yyyy')
     : period === 'year'
-      ? format(selectedDate, 'yyyy')
+      ? (quarter ? 'Q' + quarter + ' ' : '') + format(selectedDate, 'yyyy')
       : 'All Time'
 
   const hasData = filteredTransactions.length > 0
@@ -356,7 +369,8 @@ export function Analytics({
   const cashTrendChart = show('cash-balance-trend') && accounts.some(account => account.type !== 'investment' && !account.exclude_from_cash_balance) ? (
     <NetWorthTrendChart data={displayedCashBalanceData} masterCurrency={masterCurrency}
       title="Cash Balance Trend" periodLabel={periodDisplayLabel}
-      controls={<AreaChartRanges label="Cash balance range" options={[['month', '1M'], ['year', '1Y'], ['allTime', 'All']] as const} value={period} onChange={next => changeFilters({ period: next, mode: 'actual', resolution: 'default' })} />}
+      controls={<AreaChartRanges label="Cash balance range" options={[['month', '1M'], ['year', '1Y'], ['allTime', 'All']] as const}
+        value={quarter ? 'quarter' : period} onChange={next => { if (next !== 'quarter') selectPeriod(next) }} />}
       comparison={cashBalanceComparison} comparisonDisabledReason={cashComparisonDisabledReason} />
   ) : null
 
@@ -388,9 +402,7 @@ export function Analytics({
               <button
                 key={p}
                 type="button"
-                onClick={() => {
-                  changeFilters({ period: p, mode: 'actual', resolution: 'default' })
-                }}
+                onClick={() => selectPeriod(p)}
                 aria-pressed={period === p}
                 className={`flex-1 px-0.5 min-[740px]:flex-none min-[740px]:px-2.5 py-1.5 text-[11px] min-[380px]:text-xs font-medium rounded-lg transition-all whitespace-nowrap ${
                   period === p
@@ -414,7 +426,7 @@ export function Analytics({
                 <ChevronLeft className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
               </Button>
               <span className="text-center text-xs font-semibold select-none min-[740px]:min-w-[106px] min-[740px]:px-2 min-[740px]:text-sm">
-                <span className="max-[480px]:sr-only">{periodDisplayLabel}</span>
+                <span className="max-[480px]:sr-only">{period === 'year' ? format(selectedDate, 'yyyy') : periodDisplayLabel}</span>
                 <span aria-hidden className="min-[480px]:hidden">{format(selectedDate, period === 'month' ? 'MMM yyyy' : 'yyyy')}</span>
               </span>
               <Button
@@ -426,6 +438,20 @@ export function Analytics({
               >
                 <ChevronRight className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
               </Button>
+            </div>
+          )}
+          {period === 'year' && quarterCount > 0 && (
+            <div role="group" aria-label="Quarter" className="order-4 col-span-2 flex rounded-xl border border-border/70 bg-background/80 p-1 shadow-inner">
+              {[undefined, 1, 2, 3, 4].slice(0, quarterCount + 1).map(value => (
+                <button key={value ?? 'full'} type="button" aria-pressed={quarter === value}
+                  onClick={() => changeFilters({ quarter: value, pinned: true, mode: 'actual', resolution: 'default' })}
+                  className={`flex-1 rounded-lg px-1 py-1.5 text-[11px] font-medium whitespace-nowrap transition-colors min-[380px]:text-xs min-[740px]:px-2.5 ${
+                    quarter === value ? 'bg-primary text-primary-foreground shadow-md'
+                      : 'text-muted-foreground hover:text-foreground hover:bg-secondary/70'
+                  }`}>
+                  {value ? 'Q' + value : 'Full year'}
+                </button>
+              ))}
             </div>
           )}
           {hasProjection && (
@@ -486,7 +512,7 @@ export function Analytics({
           {isProjected && <p className="text-xs leading-5 text-muted-foreground">
             Totals include upcoming payments dated in this period. Overdue payments affect projected balances from today.
           </p>}
-          {conversionsAvailable && <PeriodReviewPanel key={[accountFilter, period, customDateRange.startDate, isProjected].join('/')}
+          {conversionsAvailable && <PeriodReviewPanel key={[accountFilter, period, quarter, customDateRange.startDate, isProjected].join('/')}
             review={review} currency={masterCurrency} summary={show('summary-cards')}
             spending={show('spending-breakdown')} income={show('income-breakdown')} trend={cashTrendChart} />}
 
