@@ -93,13 +93,14 @@ describe('MCP protocol surface', () => {
       'get_recurring_forecast',
       'get_portfolio',
       'get_investment_activity',
+      'list_recurring_schedules', 'prepare_schedule_change', 'prepare_upcoming_change', 'prepare_category_change', 'apply_management_change',
     ])
     const writes = body.result.tools.filter(tool => !tool.annotations.readOnlyHint)
-    expect(writes.map(tool => tool.name)).toEqual(['create_financial_outlook_snapshot', 'prepare_mcp_transaction_drafts', 'create_mcp_transaction_drafts', 'prepare_mcp_transfer_drafts', 'create_mcp_transfer_drafts', 'prepare_mcp_split_drafts', 'create_mcp_split_drafts', 'prepare_mcp_review_draft_corrections', 'apply_mcp_review_draft_corrections', 'prepare_mcp_transfer_corrections', 'apply_mcp_transfer_corrections', 'prepare_mcp_split_corrections', 'apply_mcp_split_corrections'])
-    expect(writes.every(tool => tool.annotations.destructiveHint === false && tool.annotations.openWorldHint === false)).toBe(true)
+    expect(writes.map(tool => tool.name)).toEqual(['create_financial_outlook_snapshot', 'prepare_mcp_transaction_drafts', 'create_mcp_transaction_drafts', 'prepare_mcp_transfer_drafts', 'create_mcp_transfer_drafts', 'prepare_mcp_split_drafts', 'create_mcp_split_drafts', 'prepare_mcp_review_draft_corrections', 'apply_mcp_review_draft_corrections', 'prepare_mcp_transfer_corrections', 'apply_mcp_transfer_corrections', 'prepare_mcp_split_corrections', 'apply_mcp_split_corrections', 'prepare_schedule_change', 'prepare_upcoming_change', 'prepare_category_change', 'apply_management_change'])
+    expect(writes.every(tool => tool.annotations.openWorldHint === false)).toBe(true)
     expect(writes.filter(tool => tool.name.startsWith('prepare_')).every(tool => tool.annotations.idempotentHint === false)).toBe(true)
     expect(writes.filter(tool => !tool.name.startsWith('prepare_')).every(tool => tool.annotations.idempotentHint)).toBe(true)
-    expect(body.result.tools.every(tool => !tool.annotations.destructiveHint)).toBe(true)
+    expect(body.result.tools.filter(tool => tool.annotations.destructiveHint).map(tool => tool.name)).toEqual(['apply_management_change'])
     expect(body.result.tools.every(tool => tool.description.includes('Use'))).toBe(true)
     expect(body.result.tools.every(tool => tool.inputSchema && tool.outputSchema)).toBe(true)
     const portfolioSchema=body.result.tools.find(tool=>tool.name==='get_portfolio')!.outputSchema as {properties:Record<string,{type:unknown}>;required:string[]}

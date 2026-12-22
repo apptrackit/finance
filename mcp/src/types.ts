@@ -8,7 +8,7 @@ export type Env = {
   DISABLE_ACCESS_AUTH?: string
 }
 
-export const MCP_WORKER_VERSION = '1.6.0'
+export const MCP_WORKER_VERSION = '1.7.0'
 
 export type AccountRow = HoldingFields & {
   id: string
