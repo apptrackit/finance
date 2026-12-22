@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildCashBalanceMonthComparison, buildCashBalanceYearComparison, comparisonDelta } from './cash-balance-comparison'
+import { buildCashBalanceComparison, buildCashBalanceMonthComparison, buildCashBalanceYearComparison, comparisonDelta } from './cash-balance-comparison'
 import type { Account, Transaction } from './types'
 
 const accounts: Account[] = [{ id: 'cash', name: 'Cash', type: 'cash', currency: 'HUF', balance: 1200 }]
@@ -146,4 +146,14 @@ describe('yearly cash balance comparison', () => {
     expect(yearly({ transactions: [transaction('2025-01-02', 100)] }).unavailableReason).toBe('Not enough cash history to cover the full previous year.')
     expect(yearly({ selectedYear: '2027-01-01' }).unavailableReason).toBe('Comparison is available for current and past years only.')
   })
+})
+
+it('aligns the selected quarter with the same three months last year', () => {
+  const result = buildCashBalanceComparison({
+    ...defaults, unit: 'year', quarter: 4, selectedDate: '2026-10-01',
+    transactions: [transaction('2025-10-01', 500), ...defaults.transactions],
+  })
+  expect(result.points).toHaveLength(92)
+  expect(result.points[0]).toMatchObject({ selectedDate: '2026-10-01', previousDate: '2025-10-01', selected: 1300, previous: 1000 })
+  expect(result.points.at(-1)).toMatchObject({ selectedDate: '2026-12-31', previousDate: '2025-12-31', selected: null })
 })

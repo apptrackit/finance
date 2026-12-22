@@ -164,6 +164,23 @@ describe('Analytics Projected mode', () => {
     expect(screen.getByTestId('income-expenses-trend')).toHaveAttribute('data-income', '130')
   })
 
+  it('keeps the same quarter across years and offers only started quarters', () => {
+    renderAnalytics()
+    const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+    click('Year')
+    expect(screen.queryByRole('button', { name: 'Q4' })).toBeNull()
+    click('Q3')
+    expect(screen.getByText('Jul 1 – Sep 15, 2026')).toBeInTheDocument()
+    expect(income()).toContain('100')
+    click('Show previous year')
+    expect(screen.getByRole('button', { name: 'Q3' })).toHaveAttribute('aria-pressed', 'true')
+    click('Q4')
+    click('Show next year')
+    expect(screen.getByRole('button', { name: 'Full year' })).toHaveAttribute('aria-pressed', 'true')
+    click('Month')
+    expect(screen.queryByRole('group', { name: 'Quarter' })).toBeNull()
+  })
+
   it('uses inclusive year boundaries and all available dates for All Time', () => {
     renderAnalytics([
       upcoming('first', '2026-01-01'),

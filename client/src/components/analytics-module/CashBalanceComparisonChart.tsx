@@ -58,12 +58,12 @@ export function CashBalanceComparisonChart({ comparison, currency, title, contro
   const padding = Math.max((max - min) * 0.15, Math.max(Math.abs(min), Math.abs(max)) * 0.05, 1)
   const delta = latestCommon ? comparisonDelta(latestCommon.selected, latestCommon.previous) : null
   const yearly = comparison.unit === 'year'
-  const labelFormat = yearly ? 'yyyy' : 'MMMM yyyy'
+  const labelFormat = comparison.quarter ? 'QQQ yyyy' : yearly ? 'yyyy' : 'MMMM yyyy'
   const selectedLabel = format(parseISO(comparison.selectedStart), labelFormat)
   const previousLabel = format(parseISO(comparison.previousStart), labelFormat)
   // Yearly slots are month/day positions; label every other month start.
   const monthStarts = comparison.points.filter(point => (point.selectedDate ?? point.previousDate)?.endsWith('-01'))
-  const ticks = yearly ? monthStarts.filter((_, index) => index % 2 === 0).map(point => point.day) : [1, 5, 10, 15, 20, 25, comparison.points.length]
+  const ticks = yearly ? monthStarts.filter((_, index) => comparison.quarter || index % 2 === 0).map(point => point.day) : [1, 5, 10, 15, 20, 25, comparison.points.length]
   const tickLabel = (day: number) => {
     if (!yearly) return `${day}`
     const point = comparison.points[day - 1]
